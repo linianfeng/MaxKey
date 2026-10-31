@@ -91,11 +91,14 @@ export class I18NService extends AlainI18nBaseService {
     return arr.length <= 1 ? res : `${arr[0]}-${arr[1].toUpperCase()}`;
   }
 
+  /**
+   * 加载带版本号的语言资源，避免发布后旧缓存缺少新增登录文案。
+   *
+   * @param lang 当前选择的语言编码。
+   */
   loadLangData(lang: string): Observable<NzSafeAny> {
-    //return this.http.get(`./assets/tmp/i18n/${lang}.json`);
-    //maxkey
-    console.log(`Loading language data for: ${lang}`);
-    return this.http.get(`./assets/i18n/${lang}.json`);
+    // 静态 JSON 使用固定文件名，登录面板升级时必须更新缓存键以兼容旧浏览器标签。
+    return this.http.get(`./assets/i18n/${lang}.json?v=20261031-wecom-panel2`);
   }
 
   use(lang: string, data: Record<string, unknown>): void {

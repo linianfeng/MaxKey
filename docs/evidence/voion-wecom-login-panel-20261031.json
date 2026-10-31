@@ -1,0 +1,55 @@
+{
+  "date": "2026-10-31",
+  "frontend_release": "20261031-wecom-panel2",
+  "main_asset": "main-2YQ7T2HE.js",
+  "wecom_sdk": "@wecom/jssdk@2.4.4",
+  "archive_sha256": "0cefb837aee9855060f68d57f0330c41765f6b358c5c5feb6bcb9501e0dca844",
+  "backend_restarted": false,
+  "unit_tests": {
+    "command": "npm run test:unit -- --include src/app/routes/passport/login/login.component.spec.ts",
+    "passed": 8,
+    "failed": 0,
+    "coverage": [
+      "official modern SDK and server-generated state",
+      "desktop session detected: wait for user confirmation",
+      "desktop session absent: QR fallback",
+      "authorization code with original state and duplicate callback rejection",
+      "unmount on tab change and reject stale callback",
+      "cancel asynchronous SDK mount after tab change",
+      "cancel in-flight provider request",
+      "failed initialization keeps retry state"
+    ]
+  },
+  "production_build": "passed",
+  "stylelint_component": "passed",
+  "eslint_template_and_spec": "passed",
+  "eslint_locale_loader": "passed",
+  "eslint_component_new_findings": 0,
+  "production_layout_1920x940": {
+    "account": { "heading_top": 151.5, "component_height": 675, "footer_top": 882, "page_height": 940 },
+    "wecom": { "heading_top": 151.5, "component_height": 675, "footer_top": 882, "page_height": 940 },
+    "mouse_tab_outline": "none"
+  },
+  "preview_layout_1280x720": {
+    "account_and_wecom": { "heading_top": 93.1375, "component_height": 567.7125, "footer_top": 684, "page_height": 720 }
+  },
+  "preview_layout_390x844": {
+    "account_and_wecom": { "heading_top": 287.2625, "component_height": 669.8, "footer_top": 987.0625, "page_height": 1046 }
+  },
+  "keyboard_focus_visible": true,
+  "production_http": {
+    "index": 200,
+    "main_asset": 200,
+    "wecom_sdk_asset": 200,
+    "versioned_locale": 200,
+    "login_initialization": 200,
+    "login_business_code": 0,
+    "qr_provider": "workweixin"
+  },
+  "backend_containers_running": true,
+  "auth_error_lines_since_activation": 0,
+  "official_panel_rendered_on_production_domain": true,
+  "wecom_icon_opens_same_login_panel": true,
+  "automated_browser_desktop_detection": false,
+  "real_desktop_account_confirmation": "pending user verification"
+}

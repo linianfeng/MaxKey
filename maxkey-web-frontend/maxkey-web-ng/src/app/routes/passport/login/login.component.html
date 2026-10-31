@@ -4,136 +4,198 @@
   <p>{{ 'voion.login-description' | i18n }}</p>
 </div>
 <form nz-form [formGroup]="form" (ngSubmit)="submit()" role="form" class="login-form">
-  <!-- 仅调整入口样式，继续使用既有登录类型与二维码获取方法。 -->
+  <!-- 页签使用普通按钮，避免隐藏单选框在鼠标点击后留下焦点方框。 -->
   @if (switchTab) {
-    <nz-radio-group [(ngModel)]="loginType" [ngModelOptions]="{ standalone: true }" class="login-tabs">
-      <label nz-radio-button nzValue="normal">{{ 'mxk.login.tab-credentials' | i18n }}</label>
-      <label nz-radio-button nzValue="mobile" class="d-none">{{ 'mxk.login.tab-mobile' | i18n }}</label>
-      <label nz-radio-button nzValue="qrscan" (click)="getScanQrCode()"
-        ><nz-icon nzType="qrcode" />{{ 'mxk.login.tab-qrscan' | i18n }}</label
+    <div class="login-tabs" role="tablist" [attr.aria-label]="'voion.login-methods' | i18n" (keydown)="onLoginTabKeydown($event)">
+      <button
+        id="login-tab-normal"
+        type="button"
+        role="tab"
+        aria-controls="login-normal-panel"
+        [attr.aria-selected]="loginType === 'normal'"
+        [attr.tabindex]="loginType === 'normal' ? 0 : -1"
+        [class.login-tab-active]="loginType === 'normal'"
+        (click)="switchLoginType('normal')"
       >
-    </nz-radio-group>
+        {{ 'mxk.login.tab-credentials' | i18n }}
+      </button>
+      <button
+        id="login-tab-qrscan"
+        type="button"
+        role="tab"
+        aria-controls="login-qr-panel"
+        [attr.aria-selected]="loginType === 'qrscan'"
+        [attr.tabindex]="loginType === 'qrscan' ? 0 : -1"
+        [class.login-tab-active]="loginType === 'qrscan'"
+        (click)="switchLoginType('qrscan')"
+      >
+        {{ (socials.qrScan === 'workweixin' ? 'voion.wecom-login' : 'mxk.login.tab-qrscan') | i18n }}
+      </button>
+    </div>
   }
   @if (error) {
     <nz-alert class="login-error" nzType="error" [nzMessage]="error" [nzShowIcon]="true" />
   }
-  @if (loginType === 'normal') {
-    <label class="field-label" for="login-username">{{ 'voion.account' | i18n }}</label>
-    <nz-form-item>
-      <nz-form-control nzErrorTip="">
-        <nz-input-wrapper class="credential-input">
-          <nz-icon nzInputPrefix nzType="user" />
-          <input
-            id="login-username"
-            nzSize="large"
-            nz-input
-            formControlName="userName"
-            autocomplete="username"
-            [placeholder]="'voion.placeholder.account' | i18n"
-          />
-        </nz-input-wrapper>
-      </nz-form-control>
-    </nz-form-item>
-    <label class="field-label" for="login-password">{{ 'mxk.login.text.password' | i18n }}</label>
-    <nz-form-item>
-      <nz-form-control nzErrorTip="">
-        <nz-input-wrapper class="credential-input">
-          <nz-icon nzInputPrefix nzType="lock" />
-          <input
-            id="login-password"
-            [type]="passwordVisible ? 'text' : 'password'"
-            nz-input
-            formControlName="password"
-            autocomplete="current-password"
-            nzSize="large"
-            [placeholder]="'voion.placeholder.password' | i18n"
-          />
-          <button
-            nzInputSuffix
-            type="button"
-            class="password-toggle"
-            (click)="togglePasswordVisibility()"
-            [attr.aria-label]="(passwordVisible ? 'voion.password.hide' : 'voion.password.show') | i18n"
-            [attr.aria-pressed]="passwordVisible"
-          >
-            <nz-icon [nzType]="passwordVisible ? 'eye' : 'eye-invisible'" />
-          </button>
-        </nz-input-wrapper>
-      </nz-form-control>
-    </nz-form-item>
-    <!-- 验证码是否显示仍由服务端 captchaType 控制，不能以视觉稿替代安全配置。 -->
-    @if (captchaType !== 'NONE') {
-      <label class="field-label" for="login-captcha">{{ 'mxk.login.text.captcha' | i18n }}</label>
+  <!-- 所有面板保留在同一网格中占位，切换时以最高面板确定高度，不移动标题及页面底部。 -->
+  <div class="login-panels">
+    <div
+      class="login-panel"
+      id="login-normal-panel"
+      role="tabpanel"
+      aria-labelledby="login-tab-normal"
+      [class.login-panel-inactive]="loginType !== 'normal'"
+      [inert]="loginType !== 'normal'"
+    >
+      <label class="field-label" for="login-username">{{ 'voion.account' | i18n }}</label>
       <nz-form-item>
         <nz-form-control nzErrorTip="">
-          <div class="captcha-row">
+          <nz-input-wrapper class="credential-input">
+            <nz-icon nzInputPrefix nzType="user" />
             <input
-              id="login-captcha"
-              nz-input
+              id="login-username"
               nzSize="large"
-              formControlName="captcha"
-              autocomplete="off"
-              [placeholder]="'voion.placeholder.captcha' | i18n"
+              nz-input
+              formControlName="userName"
+              autocomplete="username"
+              [placeholder]="'voion.placeholder.account' | i18n"
             />
-            <button class="captcha-refresh" type="button" (click)="getImageCaptcha()" [attr.aria-label]="'voion.captcha.refresh' | i18n">
-              @if (imageCaptcha) {
-                <img [src]="imageCaptcha" [alt]="'mxk.login.text.captcha' | i18n" />
-              } @else {
-                <nz-icon nzType="reload" />
-              }
-            </button>
-          </div>
+          </nz-input-wrapper>
         </nz-form-control>
       </nz-form-item>
-    }
-  }
-  @if (loginType === 'mobile') {
-    <label class="field-label" for="login-mobile">{{ 'mxk.login.text.mobile' | i18n }}</label>
-    <nz-form-item>
-      <nz-form-control nzErrorTip="">
-        <nz-input-wrapper class="credential-input">
-          <nz-icon nzInputPrefix nzType="mobile" />
-          <input
-            id="login-mobile"
-            nzSize="large"
-            nz-input
-            formControlName="mobile"
-            autocomplete="tel"
-            [placeholder]="'mxk.login.text.mobile' | i18n"
-          />
-        </nz-input-wrapper>
-      </nz-form-control>
-    </nz-form-item>
-    <label class="field-label" for="login-otp">{{ 'mxk.login.text.smscode' | i18n }}</label>
-    <nz-form-item>
-      <nz-form-control nzErrorTip="">
-        <nz-space-compact class="otp-row" nzSize="large">
-          <input
-            id="login-otp"
-            nz-input
-            formControlName="otpCaptcha"
-            autocomplete="one-time-code"
-            [placeholder]="'mxk.login.text.smscode' | i18n"
-          />
-          <button type="button" nz-button nzSize="large" (click)="sendOtpCode()" [disabled]="count > 0" [nzLoading]="loading">{{
-            count ? count + 's' : ('app.register.get-verification-code' | i18n)
-          }}</button>
-        </nz-space-compact>
-      </nz-form-control>
-    </nz-form-item>
-  }
-  @if (loginType === 'qrscan') {
-    <div class="qr-panel">
-      <div class="qrcode" id="div_qrcodelogin"></div>
+      <label class="field-label" for="login-password">{{ 'mxk.login.text.password' | i18n }}</label>
+      <nz-form-item>
+        <nz-form-control nzErrorTip="">
+          <nz-input-wrapper class="credential-input">
+            <nz-icon nzInputPrefix nzType="lock" />
+            <input
+              id="login-password"
+              [type]="passwordVisible ? 'text' : 'password'"
+              nz-input
+              formControlName="password"
+              autocomplete="current-password"
+              nzSize="large"
+              [placeholder]="'voion.placeholder.password' | i18n"
+            />
+            <button
+              nzInputSuffix
+              type="button"
+              class="password-toggle"
+              (click)="togglePasswordVisibility()"
+              [attr.aria-label]="(passwordVisible ? 'voion.password.hide' : 'voion.password.show') | i18n"
+              [attr.aria-pressed]="passwordVisible"
+            >
+              <nz-icon [nzType]="passwordVisible ? 'eye' : 'eye-invisible'" />
+            </button>
+          </nz-input-wrapper>
+        </nz-form-control>
+      </nz-form-item>
+      <!-- 验证码是否显示仍由服务端 captchaType 控制，不能以视觉稿替代安全配置。 -->
+      @if (captchaType !== 'NONE') {
+        <label class="field-label" for="login-captcha">{{ 'mxk.login.text.captcha' | i18n }}</label>
+        <nz-form-item>
+          <nz-form-control nzErrorTip="">
+            <div class="captcha-row">
+              <input
+                id="login-captcha"
+                nz-input
+                nzSize="large"
+                formControlName="captcha"
+                autocomplete="off"
+                [placeholder]="'voion.placeholder.captcha' | i18n"
+              />
+              <button class="captcha-refresh" type="button" (click)="getImageCaptcha()" [attr.aria-label]="'voion.captcha.refresh' | i18n">
+                @if (imageCaptcha) {
+                  <img [src]="imageCaptcha" [alt]="'mxk.login.text.captcha' | i18n" />
+                } @else {
+                  <nz-icon nzType="reload" />
+                }
+              </button>
+            </div>
+          </nz-form-control>
+        </nz-form-item>
+      }
+      <ng-container [ngTemplateOutlet]="formActions" />
+      <!-- 认证入口属于账号面板，参与该面板占位，避免扫码页额外预留整行空白。 -->
+      @if (socials.providers.length > 0) {
+        <div class="other">
+          <span>{{ 'app.login.sign-in-with' | i18n }}</span>
+          @for (provd of socials.providers; track provd) {
+            <button
+              type="button"
+              class="social-provider"
+              nz-tooltip
+              [nzTooltipTitle]="provd.providerName"
+              [attr.aria-label]="provd.providerName"
+              (click)="socialauth(provd.provider)"
+              ><img [src]="provd.icon" [alt]="provd.providerName"
+            /></button>
+          }
+        </div>
+      }
+    </div>
+    <div class="login-panel" [class.login-panel-inactive]="loginType !== 'mobile'" [inert]="loginType !== 'mobile'">
+      <label class="field-label" for="login-mobile">{{ 'mxk.login.text.mobile' | i18n }}</label>
+      <nz-form-item>
+        <nz-form-control nzErrorTip="">
+          <nz-input-wrapper class="credential-input">
+            <nz-icon nzInputPrefix nzType="mobile" />
+            <input
+              id="login-mobile"
+              nzSize="large"
+              nz-input
+              formControlName="mobile"
+              autocomplete="tel"
+              [placeholder]="'mxk.login.text.mobile' | i18n"
+            />
+          </nz-input-wrapper>
+        </nz-form-control>
+      </nz-form-item>
+      <label class="field-label" for="login-otp">{{ 'mxk.login.text.smscode' | i18n }}</label>
+      <nz-form-item>
+        <nz-form-control nzErrorTip="">
+          <nz-space-compact class="otp-row" nzSize="large">
+            <input
+              id="login-otp"
+              nz-input
+              formControlName="otpCaptcha"
+              autocomplete="one-time-code"
+              [placeholder]="'mxk.login.text.smscode' | i18n"
+            />
+            <button type="button" nz-button nzSize="large" (click)="sendOtpCode()" [disabled]="count > 0" [nzLoading]="loading">{{
+              count ? count + 's' : ('app.register.get-verification-code' | i18n)
+            }}</button>
+          </nz-space-compact>
+        </nz-form-control>
+      </nz-form-item>
+      <ng-container [ngTemplateOutlet]="formActions" />
+    </div>
+    <div
+      class="login-panel qr-panel"
+      id="login-qr-panel"
+      role="tabpanel"
+      aria-labelledby="login-tab-qrscan"
+      [class.login-panel-inactive]="loginType !== 'qrscan'"
+      [inert]="loginType !== 'qrscan'"
+    >
+      <div class="qrcode" id="div_qrcodelogin" [attr.data-wecom-desktop-login]="wecomDesktopLoggedIn"></div>
+      @if (qrLoading) {
+        <p class="qr-feedback" role="status">{{ 'voion.wecom.loading' | i18n }}</p>
+      }
+      @if (qrError) {
+        <div class="qr-feedback" role="alert">
+          <p>{{ 'voion.wecom.failed' | i18n }}</p>
+          <button type="button" class="text-button" (click)="getScanQrCode()">{{ 'voion.qr.refresh' | i18n }}</button>
+        </div>
+      }
       @if (qrexpire) {
-        <p id="qrexpire"
+        <p id="qrexpire" class="qr-feedback" role="status"
           >{{ 'voion.qr.expired' | i18n }}
           <button type="button" class="text-button" (click)="getScanQrCode()">{{ 'voion.qr.refresh' | i18n }}</button></p
         >
       }
     </div>
-  }
-  @if (loginType === 'normal' || loginType === 'mobile') {
+  </div>
+  <ng-template #formActions>
     <div class="form-options">
       <label nz-checkbox formControlName="remember">{{ 'mxk.login.remember-me' | i18n }}</label>
       <a class="forgot" routerLink="/passport/forgot">{{ 'mxk.login.forgot-password' | i18n }}</a>
@@ -141,29 +203,12 @@
     <button nz-button class="login-submit" type="submit" nzType="primary" nzSize="large" [nzLoading]="loading" nzBlock
       >{{ 'app.login.login' | i18n }}<nz-icon nzType="arrow-right"
     /></button>
-  }
+  </ng-template>
   @if (passkeyEnabled) {
     <button nz-button class="passkey-login" type="button" nzSize="large" (click)="passkeyLogin()" nzBlock
       ><nz-icon nzType="safety-certificate" />{{ 'mxk.login.passkey-login' | i18n }}</button
     >
   }
 </form>
-<!-- 仅展示后台实际配置的第三方认证入口，未启用时不占据表单空间。 -->
-@if (loginType === 'normal' && socials.providers.length > 0) {
-  <div class="other">
-    <span>{{ 'app.login.sign-in-with' | i18n }}</span>
-    @for (provd of socials.providers; track provd) {
-      <button
-        type="button"
-        class="social-provider"
-        nz-tooltip
-        [nzTooltipTitle]="provd.providerName"
-        [attr.aria-label]="provd.providerName"
-        (click)="socialauth(provd.provider)"
-        ><img [src]="provd.icon" [alt]="provd.providerName"
-      /></button>
-    }
-  </div>
-}
 <p class="account-tip">{{ 'voion.account-tip' | i18n }}</p>
 <div class="identity-caption"><nz-icon nzType="safety-certificate" />{{ 'voion.platform' | i18n }}</div>

@@ -14,13 +14,16 @@
  * limitations under the License.
  */
 
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit, OnDestroy, inject } from '@angular/core';
 import { AbstractControl, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { ReuseTabService } from '@delon/abc/reuse-tab';
-import { SettingsService, _HttpClient } from '@delon/theme';
+import { ALAIN_I18N_TOKEN, SettingsService, _HttpClient } from '@delon/theme';
+import type { WWLoginInstance } from '@wecom/jssdk';
 import { NzSafeAny } from 'ng-zorro-antd/core/types';
 import { NzMessageService } from 'ng-zorro-antd/message';
+import { Subscription } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 
 import { AuthnService } from '../../../service/authn.service';
@@ -30,11 +33,23 @@ import { SocialsProviderService } from '../../../service/socials-provider.servic
 import { CONSTS } from '../../../shared/consts';
 import { SHARED_IMPORTS } from '../../../shared/shared-imports';
 
+/** 服务端生成的企业微信授权配置，state 必须继续由现有 OAuth 回调核验。 */
+interface WecomLoginConfig {
+  /** 企业标识。 */
+  clientId: string;
+  /** 自建应用标识。 */
+  agentId: string;
+  /** 同域登录回调地址，传入 SDK 时不重复编码。 */
+  redirectUri: string;
+  /** 服务端生成并缓存的本次授权状态值。 */
+  state: string;
+}
+
 /** 集团账号登录入口，沿用 MaxKey 的验证码、扫码及多因素认证流程。 */
 @Component({
   selector: 'passport-login',
   templateUrl: './login.component.html',
-  imports: [...SHARED_IMPORTS],
+  imports: [NgTemplateOutlet, ...SHARED_IMPORTS],
   styleUrls: ['./login.component.less'],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
@@ -51,6 +66,20 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   private readonly msg = inject(NzMessageService);
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly http = inject(_HttpClient);
+  private readonly i18n = inject(ALAIN_I18N_TOKEN);
+
+  private wecomLoginPanel?: WWLoginInstance;
+  private qrRequest?: Subscription;
+  private qrPollInterval?: ReturnType<typeof setInterval>;
+  private qrSessionGeneration = 0;
+  private destroyed = false;
+
+  /** 面板及桌面状态检测正在初始化时显示占位提示。 */
+  qrLoading = false;
+  /** 授权配置、SDK 加载或登录失败时保留等高重试区域。 */
+  qrError = false;
+  /** 官方组件返回的桌面登录状态；null 表示尚未完成检测。 */
+  wecomDesktopLoggedIn: boolean | null = null;
 
   socials: {
     providers: NzSafeAny[];
@@ -191,6 +220,33 @@ export class UserLoginComponent implements OnInit, OnDestroy {
     this.passwordVisible = !this.passwordVisible;
   }
 
+  /**
+   * 切换登录面板并释放旧授权，避免迟到的二维码响应覆盖当前登录方式。
+   *
+   * @param type 用户选中的登录方式。
+   */
+  switchLoginType(type: 'normal' | 'qrscan'): void {
+    if (this.loginType === type) return;
+    this.disposeQrLogin();
+    this.loginType = type;
+    this.error = '';
+    this.cdr.detectChanges();
+    if (type === 'qrscan') this.getScanQrCode();
+  }
+
+  /**
+   * 按页签的标准方向键规则切换，键盘焦点移动时不滚动页面。
+   *
+   * @param event 页签上的键盘事件。
+   */
+  onLoginTabKeydown(event: KeyboardEvent): void {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const type = event.key === 'Home' ? 'normal' : event.key === 'End' ? 'qrscan' : this.loginType === 'normal' ? 'qrscan' : 'normal';
+    this.switchLoginType(type);
+    document.getElementById(`login-tab-${type}`)?.focus({ preventScroll: true });
+  }
+
   // #region fields
 
   get userName(): AbstractControl {
@@ -256,7 +312,9 @@ export class UserLoginComponent implements OnInit, OnDestroy {
 
   // #endregion
 
+  /** 只在账号或手机面板提交密码认证，企业微信面板由官方组件完成授权。 */
   submit(): void {
+    if (this.loginType === 'qrscan') return;
     this.error = '';
     if (this.loginType === 'normal') {
       this.userName.markAsDirty();
@@ -323,7 +381,12 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   }
 
   // #region social
+  /** 企业微信桌面浏览器入口统一进入快速登录面板，客户端内保留原网页授权。 */
   socialauth(provider: string): void {
+    if (provider === 'workweixin' && this.socials.qrScan === 'workweixin' && !this.isWecomClient()) {
+      this.switchLoginType('qrscan');
+      return;
+    }
     this.authnService.clearUser();
     this.socialsProviderService.authorize(provider).subscribe(res => {
       //console.log(res.data);
@@ -331,45 +394,69 @@ export class UserLoginComponent implements OnInit, OnDestroy {
     });
   }
 
-  /**
-   * 获取二维码
-   */
-  getScanQrCode() {
+  /** 获取服务端本次授权配置，只有当前面板可以接收异步结果。 */
+  getScanQrCode(): void {
+    this.disposeQrLogin();
+    const generation = this.qrSessionGeneration;
+    this.qrexpire = false;
+    this.qrLoading = true;
+    this.qrError = false;
+    this.wecomDesktopLoggedIn = null;
     this.authnService.clearUser();
-    console.log(`qrScan : ${this.socials.qrScan}`);
+    if (this.socials.qrScan === 'workweixin' && this.isWecomClient()) {
+      this.socialauth('workweixin');
+      return;
+    }
     if (this.socials.qrScan === 'workweixin' || this.socials.qrScan === 'dingtalk' || this.socials.qrScan === 'feishu') {
-      this.socialsProviderService.scanqrcode(this.socials.qrScan).subscribe(res => {
-        if (res.code === 0) {
-          if (this.socials.qrScan === 'workweixin') {
-            this.qrScanWorkweixin(res.data);
-          } else if (this.socials.qrScan === 'dingtalk') {
-            this.qrScanDingtalk(res.data);
-          } else if (this.socials.qrScan === 'feishu') {
-            this.qrScanFeishu(res.data);
+      this.qrRequest = this.socialsProviderService.scanqrcode(this.socials.qrScan).subscribe({
+        next: res => {
+          if (!this.isCurrentQrSession(generation)) return;
+          if (res.code === 0) {
+            if (this.socials.qrScan === 'workweixin') {
+              void this.qrScanWorkweixin(res.data, generation);
+            } else if (this.socials.qrScan === 'dingtalk') {
+              this.qrScanDingtalk(res.data);
+              this.qrLoading = false;
+            } else if (this.socials.qrScan === 'feishu') {
+              this.qrScanFeishu(res.data);
+              this.qrLoading = false;
+            }
+          } else {
+            this.failQrLogin(generation);
           }
-        }
+          this.cdr.detectChanges();
+        },
+        error: () => this.failQrLogin(generation)
       });
     } else {
       this.qrexpire = false;
       if (this.interval$) {
         clearInterval(this.interval$);
       }
-      this.qrCodeService.getLoginQrCode().subscribe(res => {
-        if (res.code === 0 && res.data.rqCode) {
-          // 使用返回的 rqCode
-          const qrImageElement = document.getElementById('div_qrcodelogin');
-          this.ticket = res.data.ticket;
-          if (qrImageElement) {
-            qrImageElement.innerHTML = `<img src="${res.data.rqCode}" alt="QR Code" style="width: 200px; height: 200px;">`;
-          }
+      this.qrRequest = this.qrCodeService.getLoginQrCode().subscribe({
+        next: res => {
+          if (!this.isCurrentQrSession(generation)) return;
+          if (res.code === 0 && res.data.rqCode) {
+            // 使用返回的 rqCode
+            const qrImageElement = document.getElementById('div_qrcodelogin');
+            this.ticket = res.data.ticket;
+            if (qrImageElement) {
+              qrImageElement.innerHTML = `<img src="${res.data.rqCode}" alt="QR Code" style="width: 200px; height: 200px;">`;
+            }
 
-          /*   // 设置5分钟后 qrexpire 为 false
+            /*   // 设置5分钟后 qrexpire 为 false
         setTimeout(() => {
           this.qrexpire = true;
           this.cdr.detectChanges(); // 更新视图
         }, 5 * 60 * 1000); // 5 分钟*/
-          this.scanQrCodeLogin();
-        }
+            this.qrLoading = false;
+            this.scanQrCodeLogin();
+            this.cdr.detectChanges();
+          } else {
+            this.failQrLogin(generation);
+          }
+        },
+        error: () => this.failQrLogin(generation)
       });
     }
   }
@@ -377,8 +464,9 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   /**
    * 二维码轮询登录
    */
-  scanQrCodeLogin() {
-    const interval = setInterval(() => {
+  scanQrCodeLogin(): void {
+    const generation = this.qrSessionGeneration;
+    this.qrPollInterval = setInterval(() => {
       this.qrCodeService
         .loginByQrCode({
           authType: 'scancode',
@@ -386,6 +474,7 @@ export class UserLoginComponent implements OnInit, OnDestroy {
           state: this.state
         })
         .subscribe(res => {
+          if (!this.isCurrentQrSession(generation)) return;
           if (res.code === 0) {
             this.qrexpire = true;
             // 清空路由复用信息
@@ -404,7 +493,7 @@ export class UserLoginComponent implements OnInit, OnDestroy {
           // If you need to stop the interval after a certain condition is met,
           // you can clear the interval like this:
           if (this.qrexpire) {
-            clearInterval(interval);
+            clearInterval(this.qrPollInterval);
           }
 
           this.cdr.detectChanges(); // 更新视图
@@ -414,24 +503,102 @@ export class UserLoginComponent implements OnInit, OnDestroy {
 
   // #endregion
 
+  /** 离开页面时卸载官方面板并取消请求、桌面检测及二维码轮询。 */
   ngOnDestroy(): void {
+    this.destroyed = true;
+    this.disposeQrLogin();
     if (this.interval$) {
       clearInterval(this.interval$);
     }
   }
 
   // #region QR Scan for workweixin, dingtalk ,feishu
-  qrScanWorkweixin(data: any) {
-    //see doc https://developer.work.weixin.qq.com/document/path/91025
-    //@ts-ignore
-    let wwLogin = new WwLogin({
-      id: 'div_qrcodelogin',
-      appid: data.clientId,
-      agentid: data.agentId,
-      redirect_uri: encodeURIComponent(data.redirectUri),
-      state: data.state,
-      href: 'data:text/css;base64,LmltcG93ZXJCb3ggLnFyY29kZSB7d2lkdGg6IDI1MHB4O30NCi5pbXBvd2VyQm94IC50aXRsZSB7ZGlzcGxheTogbm9uZTt9DQouaW1wb3dlckJveCAuaW5mbyB7d2lkdGg6IDI1MHB4O30NCi5zdGF0dXNfaWNvbiB7ZGlzcGxheTpub25lfQ0KLmltcG93ZXJCb3ggLnN0YXR1cyB7dGV4dC1hbGlnbjogY2VudGVyO30='
-    });
+  /**
+   * 创建官方新版登录面板：已登录桌面企业微信时显示确认面板，否则保留扫码。
+   *
+   * @param data 服务端生成的企业、应用、同域回调地址及授权状态。
+   * @param generation 当前授权代次，用于拒绝切换面板后到达的旧回调。
+   */
+  async qrScanWorkweixin(data: WecomLoginConfig, generation = this.qrSessionGeneration): Promise<void> {
+    try {
+      const ww = await import('@wecom/jssdk');
+      if (!this.isCurrentQrSession(generation)) return;
+      const host = document.getElementById('div_qrcodelogin');
+      if (!host || !data.clientId || !data.agentId || !data.redirectUri || !data.state) {
+        this.failQrLogin(generation);
+        return;
+      }
+      this.wecomLoginPanel?.unmount();
+      host.replaceChildren();
+      this.wecomLoginPanel = ww.createWWLoginPanel({
+        el: host,
+        params: {
+          login_type: ww.WWLoginType.corpApp,
+          appid: data.clientId,
+          agentid: data.agentId,
+          // 新 SDK 接受未编码地址，避免重复编码破坏已登记的同域回调。
+          redirect_uri: data.redirectUri,
+          state: data.state,
+          redirect_type: ww.WWLoginRedirectType.callback,
+          panel_size: ww.WWLoginPanelSizeType.small,
+          lang: this.i18n.currentLang.startsWith('en') ? ww.WWLoginLangType.en : ww.WWLoginLangType.zh
+        },
+        onCheckWeComLogin: ({ isWeComLogin }) => {
+          if (!this.isCurrentQrSession(generation)) return;
+          this.wecomDesktopLoggedIn = isWeComLogin;
+          this.cdr.detectChanges();
+        },
+        onLoginSuccess: ({ code }) => {
+          if (!this.isCurrentQrSession(generation)) return;
+          if (!code) {
+            this.failQrLogin(generation);
+            return;
+          }
+          // 桌面确认只是取得授权码；后端仍验证 state、企业身份及 ERP 账号状态。
+          this.qrSessionGeneration++;
+          void this.router.navigate(['/passport/callback/workweixin'], {
+            queryParams: { code, state: data.state },
+            replaceUrl: true
+          });
+        },
+        onLoginFail: () => this.failQrLogin(generation)
+      });
+      this.wecomLoginPanel.el.title = this.i18n.currentLang.startsWith('en') ? 'WeCom sign-in' : '企业微信登录';
+      this.qrLoading = false;
+      this.cdr.detectChanges();
+    } catch {
+      this.failQrLogin(generation);
+    }
+  }
+
+  /** 企业微信内置浏览器使用网页授权；系统浏览器使用支持桌面检测的官方面板。 */
+  private isWecomClient(): boolean {
+    return /wxwork|wecom/i.test(navigator.userAgent);
+  }
+
+  /** 旧请求、重复授权回调及销毁后的组件都不能继续建立会话。 */
+  private isCurrentQrSession(generation: number): boolean {
+    return !this.destroyed && this.loginType === 'qrscan' && generation === this.qrSessionGeneration;
+  }
+
+  /** 只在当前授权失败时显示重试，保留面板占位以免错误提示引起跳动。 */
+  private failQrLogin(generation: number): void {
+    if (!this.isCurrentQrSession(generation)) return;
+    this.qrLoading = false;
+    this.qrError = true;
+    this.cdr.detectChanges();
+  }
+
+  /** 主动取消旧授权及桌面检测监听，防止重复切换后残留 iframe 和后台登录。 */
+  private disposeQrLogin(): void {
+    this.qrSessionGeneration++;
+    this.qrRequest?.unsubscribe();
+    this.qrRequest = undefined;
+    this.wecomLoginPanel?.unmount();
+    this.wecomLoginPanel = undefined;
+    if (this.qrPollInterval) clearInterval(this.qrPollInterval);
+    this.qrPollInterval = undefined;
+    this.qrLoading = false;
   }
 
   qrScanFeishu(data: any) {
