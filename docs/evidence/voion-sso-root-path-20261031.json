@@ -1,0 +1,121 @@
+{
+  "date": "2026-10-31",
+  "release": "20261031-root-path2",
+  "implementation_commits": [
+    "757c19df1",
+    "bb1fa804d",
+    "113c43eee"
+  ],
+  "frontend_activation_release": "20261031-root-path1",
+  "frontend_main": "main-OJ7OOLHU.js",
+  "frontend_archive_sha256": "e5328c80bdd522968dc0f17c43026727aa47e1fa8732005dea8b7f5225495038",
+  "current_build_matches_published_archive": true,
+  "root_login": "https://sso.voion.com/#/passport/login",
+  "legacy_bookmark_browser_target": "https://sso.voion.com/#/passport/login",
+  "wecom_callback": "https://sso.voion.com/passport/callback/workweixin",
+  "browser_root_page_and_wecom_panel": "passed",
+  "wecom_desktop_confirmation": "User confirmed before path migration; new root callback and QR panel verified after migration",
+  "deployment_unit_tests": {
+    "passed": 5,
+    "failed": 0
+  },
+  "login_component_tests": {
+    "passed": 8,
+    "failed": 0
+  },
+  "production_build": "passed",
+  "targeted_typescript_lint": "passed",
+  "full_frontend_test_suite": {
+    "passed": false,
+    "reason": "Existing theme layout test imports missing ../src/services/settings/settings.service and ../src/theme.module"
+  },
+  "local_nginx_container_checks": {
+    "passed": true,
+    "check_count": 15,
+    "custom_public_host_port": "passed",
+    "standalone_query_assets": "passed",
+    "standalone_legacy_callback": "passed"
+  },
+  "public_https_checks": {
+    "checked_at_utc": "2026-10-31T13:16:46.547594+00:00",
+    "public_url": "https://sso.voion.com",
+    "passed": true,
+    "checks": {
+      "root_status_200": true,
+      "root_base_href": true,
+      "root_no_store": true,
+      "root_javascript": true,
+      "legacy_redirect:/maxkey": true,
+      "legacy_redirect:/maxkey/": true,
+      "page:/passport/callback/workweixin": true,
+      "page:/maxkey/passport/callback/workweixin": true,
+      "page:/maxkey-mgt/": true,
+      "legacy_javascript": true,
+      "api:/sign/login/get": true,
+      "api:/maxkey-mgt-api/login/get": true,
+      "wecom_callback": true,
+      "wecom_domain_file": true,
+      "missing_verification_file_404": true
+    }
+  },
+  "server_http_checks": {
+    "checked_at_utc": "2026-10-31T13:16:01.955816+00:00",
+    "public_url": "https://sso.voion.com",
+    "passed": true,
+    "checks": {
+      "root_status_200": true,
+      "root_base_href": true,
+      "root_no_store": true,
+      "root_javascript": true,
+      "legacy_redirect:/maxkey": true,
+      "legacy_redirect:/maxkey/": true,
+      "page:/passport/callback/workweixin": true,
+      "page:/maxkey/passport/callback/workweixin": true,
+      "page:/maxkey-mgt/": true,
+      "legacy_javascript": true,
+      "api:/sign/login/get": true,
+      "api:/maxkey-mgt-api/login/get": true,
+      "wecom_callback": true,
+      "wecom_domain_file": true,
+      "missing_verification_file_404": true
+    }
+  },
+  "runtime_health": {
+    "services": {
+      "voion-sso-auth-1": {
+        "running": true,
+        "same_container": false,
+        "started_at": "2026-10-31T13:15:11.378801436Z",
+        "image": "voion-sso/auth:20261031-wecom-browser1"
+      },
+      "voion-sso-admin-1": {
+        "running": true,
+        "same_container": true,
+        "started_at": "2026-10-31T12:52:33.240404979Z",
+        "image": "voion-sso/admin:20261031-wecom-auto1"
+      },
+      "voion-sso-gateway-1": {
+        "running": true,
+        "same_container": false,
+        "started_at": "2026-10-31T13:15:11.531620799Z",
+        "image": "nginx:alpine"
+      },
+      "voion-sso-mysql-1": {
+        "running": true,
+        "same_container": true,
+        "started_at": "2026-10-30T11:42:12.14306388Z",
+        "image": "mysql:8.4.2"
+      }
+    },
+    "auth_error_lines_since_restart": 0
+  },
+  "pre_migration_backup": "/opt/voion-sso/backups/20261031-125024",
+  "full_runtime_and_static_backup": "/opt/voion-sso/backups/20261031-131319-768182",
+  "legacy_static_backup": "/opt/voion-sso/releases/20261031-root-path1/web-before-root-path.tar.gz",
+  "configuration_backup": "/opt/voion-sso/releases/20261031-root-path2/config-before-root-path2.tar.gz",
+  "server_source_sync": {
+    "files_checked": 11,
+    "passed": true,
+    "method": "SHA-256 comparison of live deployment files against local source"
+  }
+}

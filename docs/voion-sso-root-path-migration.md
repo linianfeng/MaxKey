@@ -29,8 +29,10 @@
 2. 在服务器执行 `backup.sh`，备份数据库、密钥、配置、镜像和静态目录。
 3. 将归档放入新的 `releases/<release>/` 目录，运行下方激活命令。脚本先核对指纹、根路径 base 和归档成员，再备份整个 `web` 目录、复制资源、原子替换 `index.html`；管理端、域名校验文件和旧 `web/maxkey` 目录不会删除或覆盖。
 4. 上传 `nginx.conf.template` 和 `render_nginx.py`，按组织公开地址生成 `nginx.conf`；同步 `compose.yml` 和 `application-deploy.properties`，执行 `docker compose config --quiet`。
-5. 执行 `docker compose exec -T gateway nginx -t`，通过后执行 `docker compose up -d --no-deps auth gateway`。使用 `--no-deps` 避免网关依赖导致管理服务被一并重建；MySQL 和管理端不需要重建。
+5. 执行 `docker compose exec -T gateway nginx -t`，通过后执行 `docker compose up -d --no-deps --force-recreate auth gateway`。使用 `--no-deps` 避免网关依赖导致管理服务被一并重建；MySQL 和管理端不需要重建。
 6. 验证 `/`、`/maxkey/`、`/sign/login/get`、企业微信回调、管理端和注销流程。
+
+`--force-recreate` 确保绑定挂载中的配置变更也重新加载；仅更新文件内容不会触发 Compose 配置哈希变化。
 
 发布记录、归档指纹和静态目录备份放在同一 release 目录中。回滚时恢复对应的 `web-before-root-path.tar.gz`、Nginx 配置和 `SSO_FRONTEND_PATH=/maxkey`，再重建认证端和网关；不要删除数据库目录。
 
@@ -65,3 +67,11 @@ Linux 部署目录的文本换行符通过 `.gitattributes` 固定为 LF，`back
 全量前端测试目前存在历史主题测试的两个失效 import，无法通过编译；本次定向登录回归和生产构建通过，未将全量测试记为通过。
 
 发布后运行 `python3 verify_root_deployment.py --url http://127.0.0.1 --public-url https://sso.voion.com --wecom --verification-file WW_verify_P77djTLvdQ0jgxf9.txt --output releases/<release>/verification.json`。其他组织替换公开地址和本组织校验文件名；未配置企业微信时省略相关参数。该工具不携带浏览器会话，不输出 OAuth state，并将 302 原始状态、查询参数保留、静态资源、管理端、认证接口及企业微信回调纳入检查。
+
+## 2026-10-31 发布结果
+
+正式入口已切换到 `https://sso.voion.com/#/passport/login`，旧登录书签会进入同一根路径页面。新企业微信回调为 `https://sso.voion.com/passport/callback/workweixin`，官方登录面板正常加载。
+
+5 项部署脚本测试、8 项登录组件测试、生产构建、隔离 Nginx 容器路由验证及正式 HTTPS 的 15 项检查通过。最终配置更新只重建认证端和网关；管理端与 MySQL 保持原容器，认证启动后的 ERROR 计数为 0。证据见 [检查记录](evidence/voion-sso-root-path-20261031.json)。
+
+迁移前备份为 `/opt/voion-sso/backups/20261031-125024`。随后按新版脚本生成的数据库、配置、密钥和完整静态目录备份为 `/opt/voion-sso/backups/20261031-131319-768182`。初始旧静态目录另保存在 `releases/20261031-root-path1/web-before-root-path.tar.gz`，最终配置及验证记录保存在 `releases/20261031-root-path2/`。
