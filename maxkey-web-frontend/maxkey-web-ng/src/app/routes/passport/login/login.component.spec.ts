@@ -30,7 +30,7 @@ describe('UserLoginComponent 企业微信登录', () => {
   const config = {
     clientId: 'synthetic-corp',
     agentId: 'synthetic-agent',
-    redirectUri: 'https://sso.example.com/maxkey/passport/callback/workweixin',
+    redirectUri: 'https://sso.example.com/passport/callback/workweixin',
     state: 'synthetic-server-state'
   };
 

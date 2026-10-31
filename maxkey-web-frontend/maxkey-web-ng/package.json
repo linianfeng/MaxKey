@@ -24,10 +24,10 @@
   ],
   "scripts": {
     "prepare": "husky install",
-    "start": "ng s -o  --serve-path=/maxkey/ --port=8527 ",
+    "start": "ng s -o --port=8527",
     "hmr": "ng s -o --hmr",
     "build": "ng b",
-    "build:prod": "ng b --configuration production --base-href /maxkey/",
+    "build:prod": "ng b --configuration production --base-href /",
     "analyze": "ng b --source-map",
     "analyze:view": "source-map-explorer dist/**/*.js --no-border-checks",
     "lint": "npm run lint:ts && npm run lint:style",

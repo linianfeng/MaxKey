@@ -43,6 +43,7 @@ services:
       - DATABASE_NAME=maxkey
       - DATABASE_USER=root
       - DATABASE_PWD=maxkey
+      - MAXKEY_SERVER_FRONTEND_URI=
     ports:
       - "9527:9527"
     networks:

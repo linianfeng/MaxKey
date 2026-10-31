@@ -26,8 +26,8 @@ import { finalize } from 'rxjs/operators';
 
 import { AuthnService } from '../../../service/authn.service';
 import { SocialsProviderService } from '../../../service/socials-provider.service';
-import { SHARED_IMPORTS } from '../../../shared/shared-imports';
 import { CONSTS } from '../../../shared/consts';
+import { SHARED_IMPORTS } from '../../../shared/shared-imports';
 
 @Component({
   selector: 'app-socials-provider-binduser',
@@ -153,7 +153,9 @@ export class SocialsProviderBindUserComponent implements OnInit {
 
   /** 先验证集团账号，再在已登录的关联页面绑定企业微信，避免依赖短信通道。 */
   loginWithGroupAccount(): void {
-    localStorage.setItem(CONSTS.REDIRECT_URI, `${window.location.origin}/maxkey/#/config/socialsassociate`);
+    // 使用当前 HTML base 路径，兼容根路径部署及其他组织配置的自定义前端前缀。
+    const frontendPath = new URL(document.baseURI, window.location.href).pathname.replace(/\/$/, '');
+    localStorage.setItem(CONSTS.REDIRECT_URI, `${window.location.origin}${frontendPath}/#/config/socialsassociate`);
     this.modalRef.destroy({ refresh: false });
     this.router.navigateByUrl('/passport/login');
   }

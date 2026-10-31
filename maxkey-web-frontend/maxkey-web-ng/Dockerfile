@@ -12,6 +12,6 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
 #RUN rm -rf /usr/share/nginx/html/*
 
-COPY  dist/browser /usr/share/nginx/html/maxkey
+COPY  dist/browser /usr/share/nginx/html
 
 #CMD ["nginx", "-g", "daemon off;"]

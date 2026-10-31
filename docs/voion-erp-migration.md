@@ -31,7 +31,7 @@ docker compose --env-file .env.erp.local -f docker-compose.yml -f docker-compose
 
 初始化工具拒绝覆盖已存在的本地试点账号。来源连接使用只读意图，只执行定向 SELECT；安装脚本仅对本机 `ERPDATANEW_LOCAL` 执行。密码及快照不写入仓库文件。
 
-访问 [认证端](http://127.0.0.1:18080/maxkey/)，使用同一个 ERP 用户密码并手动输入验证码。管理端为 [本地管理页](http://127.0.0.1:18080/maxkey-mgt/)。迁移不会把 ERP 权限等级转换为 MaxKey 管理员权限。
+访问 [认证端](http://127.0.0.1:18080/)，使用同一个 ERP 用户密码并手动输入验证码。管理端为 [本地管理页](http://127.0.0.1:18080/maxkey-mgt/)。迁移不会把 ERP 权限等级转换为 MaxKey 管理员权限。
 
 端口仅绑定回环地址：MaxKey `18080`、隔离 SQL Server `11433`、MaxKey MySQL `13306`。数据存储在独立 Docker 卷中。正式 SQL Server 地址不能配置到试点认证数据源：启动时同时校验允许的本地地址及实际数据库名。
 

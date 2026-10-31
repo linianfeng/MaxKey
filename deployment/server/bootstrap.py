@@ -14,6 +14,8 @@ disabled_hash = '{bcrypt}' + crypt.crypt(secrets.token_urlsafe(48), crypt.mksalt
 values = {
     'SSO_HOST': 'sso.voion.com',
     'SSO_PUBLIC_URL': 'https://sso.voion.com',
+    # 员工认证 SPA 默认部署在域名根路径；Nginx 仍兼容旧 /maxkey/ 链接。
+    'SSO_FRONTEND_PATH': '',
     'SSO_DB_ROOT_PASSWORD': secrets.token_urlsafe(36),
     'SSO_DB_PASSWORD': secrets.token_urlsafe(36),
     'SSO_JWT_SECRET': secrets.token_urlsafe(96),

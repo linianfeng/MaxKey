@@ -1,6 +1,6 @@
 # ERP 正式认证配置
 
-部署服务器：192.168.124.42，目录：/opt/voion-sso。入口：[旺盈统一认证](https://sso.voion.com/maxkey/#/passport/login)。ERP 来源为 192.168.8.125 / ERPDATANEW，稳定来源标识为 voion-erp-prod-primary。
+部署服务器：192.168.124.42，目录：/opt/voion-sso。入口：[旺盈统一认证](https://sso.voion.com/#/passport/login)。ERP 来源为 192.168.8.125 / ERPDATANEW，稳定来源标识为 voion-erp-prod-primary。旧 `/maxkey/` 入口在兼容期内保留跳转。
 
 2026-10-30 已在认证端和管理端启用，镜像版本为 20261030-erp1。已验证正式库连接、HTTPS 登录初始化、验证码及 HMAC 有效签名、无签名拒绝和重放拒绝；尚未代用户执行真实首次登录迁移。
 

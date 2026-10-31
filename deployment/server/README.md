@@ -6,14 +6,16 @@
 
 | 用途 | 路径 | 本机目标 |
 | --- | --- | --- |
-| 员工入口 | `/maxkey/` | Nginx 静态前端 |
+| 员工入口 | `/` | Nginx 根路径静态前端 |
 | 管理入口 | `/maxkey-mgt/` | Nginx 管理前端 |
 | 认证接口 | `/sign/` | auth:9527 |
 | 管理接口 | `/maxkey-mgt-api/` | admin:9526 |
 
-负载均衡器应将 `sso.voion.com` 的完整路径转发到 `192.168.124.42:80`，保留路径及查询参数；不去除 `/sign/` 等前缀。根路径自动跳转到员工入口。本机 Nginx 向应用传递正式域名、HTTPS 协议和 443 外部端口，确保生成的回调不会暴露容器端口或降级为 HTTP。本机无需证书或 SSL 监听。
+负载均衡器应将 `sso.voion.com` 的完整路径转发到 `192.168.124.42:80`，保留路径及查询参数；不去除 `/sign/` 等前缀。根路径直接提供员工入口，旧 `/maxkey/` 临时重定向到根路径。本机 Nginx 向应用传递正式域名、HTTPS 协议和 443 外部端口，确保生成的回调不会暴露容器端口或降级为 HTTP。本机无需证书或 SSL 监听。
 
-员工登录：`https://sso.voion.com/maxkey/#/passport/login`。
+员工登录：`https://sso.voion.com/#/passport/login`。
+
+旧员工链接 `https://sso.voion.com/maxkey/#/passport/login` 在兼容期内仍可访问。
 
 管理登录：`https://sso.voion.com/maxkey-mgt/#/passport/login`。
 
@@ -49,7 +51,7 @@ cd /opt/voion-sso
 docker compose restart auth admin gateway
 ```
 
-更新镜像或环境变量后用 `docker compose up -d` 重建相应服务；`restart` 不会重新加载环境变量。静态前端位于 `web/maxkey` 和 `web/maxkey-mgt`，外部 Spring 配置位于 `config/application-deploy.properties`。持久数据库目录为 `data/mysql`，不得以删除数据目录的方式处理启动故障。
+更新镜像或环境变量后用 `docker compose up -d` 重建相应服务；`restart` 不会重新加载环境变量。静态前端位于 `web` 根目录和 `web/maxkey-mgt`，旧 `web/maxkey` 目录在兼容期内保留；外部 Spring 配置位于 `config/application-deploy.properties`。持久数据库目录为 `data/mysql`，不得以删除数据目录的方式处理启动故障。根路径前端发布使用 `activate-root-frontend.py`，发布前必须执行 `backup.sh`。
 
 ## 备份与恢复
 
