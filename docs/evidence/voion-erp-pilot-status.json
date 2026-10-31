@@ -1,0 +1,20 @@
+{
+  "checkedAt": "2026-10-29T07:49:49.2879276+08:00",
+  "environment": "local-isolated",
+  "erpDatabase": "ERPDATANEW_LOCAL",
+  "username": "50125",
+  "maxkeyUserCount": 1,
+  "maxkeyMappingCount": 1,
+  "erpMarkerCount": 1,
+  "maxkeyPhase": "COMPLETE",
+  "erpPhase": "COMPLETE",
+  "sameSourceAndIdentityAndOperation": true,
+  "credentialVersion": 1,
+  "bcryptCost": 11,
+  "noRecoverablePassword": true,
+  "noForcedPasswordChange": true,
+  "directGroupCount": 0,
+  "successfulSessionCount": 1,
+  "browserDashboardConfirmed": true,
+  "productionCutoverPerformed": false
+}

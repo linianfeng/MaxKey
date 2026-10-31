@@ -51,7 +51,8 @@ public class ProductEnvironment {
         if(logger.isTraceEnabled()) {
 	        for (Iterator<String> it = keyValueSet.iterator(); it.hasNext();) {
 	            String key = it.next();
-	            logger.trace("{}   =   {}" , key , map.get(key));
+	            // 外部配置包含数据库和桥接密钥，TRACE 也只记录变量名称。
+	            logger.trace("{}   =   [configured]" , key);
 	        }
         }
         logger.info("APP_HOME" + "   =   {}" , PathUtils.getInstance().getAppPath());

@@ -45,8 +45,6 @@ import org.dromara.anduin.request.AuthRequest;
 public class AbstractSocialSignOnEndpoint {
     static final  Logger _logger = LoggerFactory.getLogger(AbstractSocialSignOnEndpoint.class);
     
-    protected AuthRequest authRequest;
-    
     protected String accountJsonString;
     
     @Autowired
@@ -65,14 +63,18 @@ public class AbstractSocialSignOnEndpoint {
     @Autowired
     ApplicationConfig applicationConfig;
      
-      protected AuthRequest buildAuthRequest(String instId,String provider,String baseUrl){
+    /**
+     * 为当前授权创建独立请求，避免单例控制器并发时复用其他企业或提供者的配置。
+     * @param instId 机构标识。
+     * @param provider 提供者标识。
+     * @param baseUrl 前端回调根地址。
+     * @return 本次请求的授权客户端，配置不存在时返回 null。
+     */
+    protected AuthRequest buildAuthRequest(String instId,String provider,String baseUrl){
           try {
             SocialsProvider socialSignOnProvider = socialSignOnProviderService.get(instId,provider);
-            _logger.debug("socialSignOn Provider : "+socialSignOnProvider);
-            
             if(socialSignOnProvider != null){
-                authRequest = socialSignOnProviderService.getAuthRequest(instId,provider,baseUrl);
-                return authRequest;
+                return socialSignOnProviderService.getAuthRequest(instId,provider,baseUrl);
             }
           }catch(Exception e) {
               _logger.debug("buildAuthRequest Exception ",e);
@@ -80,7 +82,15 @@ public class AbstractSocialSignOnEndpoint {
         return null;
     }
         
-    protected SocialsAssociate  authCallback(String instId,String provider,String baseUrl)  throws Exception {
+    /**
+     * 用当前提供者配置验证授权码和原有 state，仅将验证通过的成员标识交给账号解析。
+     * @param instId 机构标识。
+     * @param provider 提供者标识。
+     * @param baseUrl 前端回调根地址。
+     * @return 已验证的第三方身份，失败时返回 null。
+     * @throws Exception 提供者配置或认证异常。
+     */
+    protected SocialsAssociate authCallback(String instId,String provider,String baseUrl) throws Exception {
     	SocialsAssociate socialsAssociate = null;
         AuthCallback authCallback=new AuthCallback();
         authCallback.setCode(WebContext.getRequest().getParameter("code"));
@@ -89,26 +99,10 @@ public class AbstractSocialSignOnEndpoint {
         authCallback.setAuthorization_code(WebContext.getRequest().getParameter("authorization_code"));
         authCallback.setOauth_verifier(WebContext.getRequest().getParameter("oauthVerifier"));
         authCallback.setState(WebContext.getRequest().getParameter("state"));
-        _logger.debug("Callback OAuth code {}, auth_code {}, oauthToken {}, authorization_code {}, oauthVerifier {} , state {}", 
-                authCallback.getCode(),
-                authCallback.getAuth_code(),
-                authCallback.getOauth_token(),
-                authCallback.getAuthorization_code(),
-                authCallback.getOauth_verifier(),
-                authCallback.getState());
-        
-        if(authRequest == null) {//if authRequest is null renew one
-              authRequest=socialSignOnProviderService.getAuthRequest(instId,provider,baseUrl);              
-              _logger.debug("session authRequest is null , renew one");
-        }
-          
-        //State time out, re set
-        if(authCallback.getState() != null) {
-            authRequest.authorize(WebContext.getRequest().getSession().getId());
-        }
-          
+        AuthRequest authRequest = buildAuthRequest(instId, provider, baseUrl);
+        if (authRequest == null) return null;
+        // 回调阶段不能重新生成 state；必须验证发起授权时已缓存的原值。
         AuthResponse<?> authResponse=authRequest.login(authCallback);
-        _logger.debug("Response  : {}" , authResponse.getData());
         String socialUserId = socialSignOnProviderService.getAccountId(provider, authResponse);
        if(StringUtils.isNotEmpty(socialUserId)) {
           socialsAssociate =new SocialsAssociate();

@@ -1,0 +1,107 @@
+package org.dromara.maxkey.authn.support.socialsignon.service;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.dromara.maxkey.authn.erp.ErpAuthenticationException;
+import org.dromara.maxkey.authn.erp.ErpMigrationService;
+import org.dromara.maxkey.entity.SocialsAssociate;
+import org.dromara.maxkey.entity.SocialsProvider;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 企业微信自动关联入口，只接受已完成服务端 OAuth 校验的指定企业成员身份。 */
+public class WecomErpAutoBindService {
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
+    private final ObjectProvider<ErpMigrationService> migration;
+    private final boolean enabled;
+    private final String corpId;
+    private final String agentId;
+    private final String instId;
+
+    /**
+     * 创建自动关联能力；开关默认关闭，启用时必须明确绑定企业、应用和机构。
+     * @param jdbc MaxKey 主身份库。
+     * @param migration ERP 托管身份能力，关闭 ERP 集成时可以不存在。
+     * @param enabled 是否开放企业微信自动关联。
+     * @param corpId 明确批准的企业 ID。
+     * @param agentId 明确批准的自建应用 ID。
+     * @param instId 明确批准的机构。
+     */
+    public WecomErpAutoBindService(JdbcTemplate jdbc, ObjectProvider<ErpMigrationService> migration,
+            boolean enabled, String corpId, String agentId, String instId) {
+        if (enabled && (corpId.isBlank() || agentId.isBlank() || instId.isBlank())) {
+            throw new IllegalArgumentException("WeCom auto binding requires an explicit corporation, application and institution");
+        }
+        this.jdbc = jdbc;
+        this.transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        this.migration = migration;
+        this.enabled = enabled;
+        this.corpId = corpId;
+        this.agentId = agentId;
+        this.instId = instId;
+    }
+
+    /**
+     * 判断该提供者是否由 ERP 自动关联策略管理。
+     * @param provider 登录提供者标识。
+     * @return 已启用且属于企业微信时为 true。
+     */
+    public boolean applies(String provider) {
+        return enabled && "workweixin".equalsIgnoreCase(provider);
+    }
+
+    /**
+     * 自动建立或复用唯一 ERP 身份与第三方关联；已有手工关联也必须重新核对来源状态。
+     * @param verified 服务端 OAuth 回调验证得到的身份，不得由客户端绑定参数构造。
+     * @param provider 本次 OAuth 使用的服务端提供者配置。
+     * @return 唯一且已持久化的账号关联。
+     */
+    public SocialsAssociate bindVerified(SocialsAssociate verified, SocialsProvider provider) {
+        if (verified == null || !applies(verified.getProvider()) || provider == null
+                || !instId.equals(verified.getInstId()) || !instId.equals(provider.getInstId())
+                || !"workweixin".equalsIgnoreCase(provider.getProvider())
+                || !corpId.equals(provider.getClientId()) || !agentId.equals(provider.getAgentId())) {
+            throw new ErpAuthenticationException("NOT_ALLOWED");
+        }
+        ErpMigrationService identities = migration.getIfAvailable();
+        if (identities == null) throw new ErpAuthenticationException("SERVICE_UNAVAILABLE");
+        ErpMigrationService.FederatedIdentity identity = identities.authenticateFederated(instId, verified.getSocialUserId());
+        return transactions.execute(status -> {
+            // 同一用户行的事务锁串行化首次关联；两个不同 UserId 也不能抢占同一个目标身份。
+            jdbc.queryForObject("SELECT id FROM mxk_userinfo WHERE id=? AND instid=? FOR UPDATE", String.class,
+                    identity.userId(), instId);
+            List<Map<String,Object>> existing = jdbc.queryForList("SELECT id,userid,username,socialuserid FROM mxk_socials_associate "
+                    + "WHERE instid=? AND provider='workweixin' AND (socialuserid=? OR userid=?) FOR UPDATE",
+                    instId, verified.getSocialUserId(), identity.userId());
+            if (existing.size() > 1) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+            String id;
+            String provenance = "VOION_ERP_WECOM:" + corpId;
+            if (existing.isEmpty()) {
+                id = UUID.randomUUID().toString();
+                jdbc.update("INSERT INTO mxk_socials_associate(id,userid,username,provider,socialuserid,exattribute,instid) "
+                        + "VALUES (?,?,?,'workweixin',?,?,?)", id, identity.userId(), identity.username(),
+                        verified.getSocialUserId(), provenance, instId);
+            } else {
+                Map<String,Object> row = existing.getFirst();
+                // 不覆盖指向其他账号的旧关联，避免把管理员或其他员工的身份合并进来。
+                if (!identity.userId().equals(row.get("userid"))
+                        || !identity.username().equalsIgnoreCase((String)row.get("username"))
+                        || !verified.getSocialUserId().equalsIgnoreCase((String)row.get("socialuserid"))) {
+                    throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+                }
+                id = (String)row.get("id");
+                jdbc.update("UPDATE mxk_socials_associate SET exattribute=?,updateddate=CURRENT_TIMESTAMP WHERE id=?",
+                        provenance, id);
+            }
+            verified.setId(id);
+            verified.setUserId(identity.userId());
+            verified.setUsername(identity.username());
+            verified.setExAttribute(provenance);
+            return verified;
+        });
+    }
+}

@@ -50,6 +50,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 
 @AutoConfiguration
+@org.springframework.context.annotation.Import(org.dromara.maxkey.authn.erp.ErpMigrationConfiguration.class)
 public class AuthnProviderAutoConfiguration {
     static final  Logger _logger = LoggerFactory.getLogger(AuthnProviderAutoConfiguration.class);
 

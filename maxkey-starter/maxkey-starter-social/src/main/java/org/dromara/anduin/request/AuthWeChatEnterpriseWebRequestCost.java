@@ -43,6 +43,8 @@ import org.slf4j.LoggerFactory;
 public class AuthWeChatEnterpriseWebRequestCost extends AbstractAuthWeChatEnterpriseRequest {
     static final  Logger _logger = LoggerFactory.getLogger(AuthWeChatEnterpriseWebRequestCost.class);
     static final String USER_URL = "https://qyapi.weixin.qq.com/cgi-bin/user/get";
+    /** 企业微信官方 PC 网页登录入口；客户端内网页授权仍使用原有地址。 */
+    private static final String WEB_SSO_URL = "https://login.work.weixin.qq.com/wwlogin/sso/login";
     
     public AuthWeChatEnterpriseWebRequestCost(AuthConfig config) {
         super(config, AuthDefaultSource.WECHAT_ENTERPRISE_WEB);
@@ -52,21 +54,68 @@ public class AuthWeChatEnterpriseWebRequestCost extends AbstractAuthWeChatEnterp
         super(config, AuthDefaultSource.WECHAT_ENTERPRISE_WEB, authStateCache);
     }
 
+    /**
+     * 使用完整令牌地址发起请求，兼容 Anduin 2.2.0 的查询分隔符处理缺陷。
+     *
+     * @param code 授权码；企业微信令牌接口只使用企业凭证
+     * @return 企业微信的令牌响应
+     */
+    @Override
+    protected String doGetAuthorizationCode(String code) {
+        // 适配器会给不以 ? 或 & 结尾的 URL 追加 ?，使 corpsecret 多一个字符。
+        return UnifiedHttpClient.getAdapter().get(accessTokenUrl(code) + "&").getBody();
+    }
+
+    /**
+     * 保持用户信息请求中的授权码原值，避免 HTTP 适配器污染末尾参数。
+     *
+     * @param authToken 企业微信令牌及本次授权码
+     * @return 企业微信的用户标识响应
+     */
+    @Override
+    protected String doGetUserInfo(AuthToken authToken) {
+        return UnifiedHttpClient.getAdapter().get(userInfoUrl(authToken) + "&").getBody();
+    }
+
     @Override
     public String authorize(String state) {
         return UrlBuilder.fromBaseUrl(this.source.authorize()).queryParam("appid", this.config.getClientId()).queryParam("redirect_uri", this.config.getRedirectUri()).queryParam("response_type", "code").queryParam("scope", this.getScopes(",", false, AuthScopeUtils.getDefaultScopes(AuthWeChatEnterpriseWebScope.values()))).queryParam("state", this.getRealState(state).concat("#wechat_redirect")).build();
     }
 
+    /**
+     * 构造普通浏览器使用的企业微信网页登录地址，避免把客户端专用网页授权地址发给浏览器。
+     * @param state 本次登录的不透明状态值。
+     * @return 企业微信 PC 网页登录地址。
+     */
+    public String authorizeBrowser(String state) {
+        if (StringUtils.isBlank(this.config.getAgentId())) {
+            throw new IllegalStateException("WeCom browser login requires agent id");
+        }
+        return UrlBuilder.fromBaseUrl(WEB_SSO_URL)
+                .queryParam("login_type", "CorpApp")
+                .queryParam("appid", this.config.getClientId())
+                .queryParam("agentid", this.config.getAgentId())
+                .queryParam("redirect_uri", this.config.getRedirectUri())
+                .queryParam("state", this.getRealState(state))
+                // redirect_uri 是嵌套 URL，必须由 UrlBuilder 编码后再交给企业微信。
+                .build(true);
+    }
+
+    /**
+     * 使用已验证的成员标识建立第三方身份，允许应用权限隐藏可选资料。
+     * @param authToken 企业访问令牌和本次授权码
+     * @return 已验证的企业微信成员身份
+     */
     @Override
     public AuthUser getUserInfo(AuthToken authToken) {
         String response = this.doGetUserInfo(authToken);
         JsonNode object = this.checkResponse(response);
-        if (!object.has("UserId")) {
+        if (!object.has("UserId") && !object.has("userid")) {
             throw new AuthException(AuthResponseStatus.UNIDENTIFIED_PLATFORM, this.source);
         } else {
-            String userId = object.get("UserId").asString("");
+            String userId = object.path("UserId").asString("");
             if (StringUtils.isEmpty(userId)) {
-                userId = object.get("userid").asString("");
+                userId = object.path("userid").asString("");
                 if (StringUtils.isEmpty(userId)) {
                     //如果还是空，则异常
                     throw new AuthException(AuthResponseStatus.UNIDENTIFIED_PLATFORM, this.source);
@@ -78,18 +127,19 @@ public class AuthWeChatEnterpriseWebRequestCost extends AbstractAuthWeChatEnterp
                 try {
                     String userDetailResponse = this.getUserDetail(authToken.getAccessToken(), userId);
                     JsonNode userDetail = this.checkResponse(userDetailResponse);
+                    // 姓名以外的资料可能因应用权限或成员设置不返回，不能影响身份认证。
                     return AuthUser.builder()
-                    		.rawUserInfo(userDetail)
-                    		.username(userDetail.get("name").asString(""))
-                    		.nickname(userDetail.get("alias").asString(""))
-                    		.avatar(userDetail.get("avatar").asString(""))
-                    		.location(userDetail.get("address").asString(""))
-                    		.email(userDetail.get("email").asString(""))
-                    		.uuid(userId)
-                    		.gender(AuthUserGender.getWechatRealGender(userDetail.get("gender").asString("")))
-                    		.token(authToken)
-                    		.source(this.source.toString())
-                    		.build();
+                            .rawUserInfo(userDetail)
+                            .username(userDetail.path("name").asString(""))
+                            .nickname(userDetail.path("alias").asString(""))
+                            .avatar(userDetail.path("avatar").asString(""))
+                            .location(userDetail.path("address").asString(""))
+                            .email(userDetail.path("email").asString(""))
+                            .uuid(userId)
+                            .gender(AuthUserGender.getWechatRealGender(userDetail.path("gender").asString("")))
+                            .token(authToken)
+                            .source(this.source.toString())
+                            .build();
                 }catch (Exception e){
                     _logger.error("get userDetail error:{}",e.getMessage());
                 }
@@ -98,9 +148,16 @@ public class AuthWeChatEnterpriseWebRequestCost extends AbstractAuthWeChatEnterp
         }
     }
 
-    private String getUserDetail(String accessToken, String userId) {
+    /**
+     * 获取成员可见资料，资料权限不足时由调用方保留已验证的用户标识。
+     * @param accessToken 企业微信应用访问令牌
+     * @param userId 已通过授权码核验的成员标识
+     * @return 腾讯返回的成员资料
+     */
+    protected String getUserDetail(String accessToken, String userId) {
         String userDetailUrl = UrlBuilder.fromBaseUrl(USER_URL).queryParam("access_token", accessToken).queryParam("userid", userId).build();
-        return UnifiedHttpClient.getAdapter().get(userDetailUrl).getBody();
+        // 与令牌和授权码接口一致，保护末尾 userid 不被适配器追加问号。
+        return UnifiedHttpClient.getAdapter().get(userDetailUrl + "&").getBody();
     }
 
     private JsonNode checkResponse(String response) {

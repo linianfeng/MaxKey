@@ -1,6 +1,7 @@
 description = "maxkey-authentication-provider-mgt"
 
 dependencies {
+    implementation 'com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11'
 	//local jars
 	implementation fileTree(dir: '../maxkey-lib/', include: '*/*.jar')
 	
@@ -20,3 +21,6 @@ dependencies {
 	implementation project(":maxkey-authentications:maxkey-authentication-core")
    
 }
+
+// 管理端只共享托管凭据能力，不引入认证端同名的 Provider 类。
+sourceSets.main.java.srcDir '../maxkey-authentication-provider/src/main/java/org/dromara/maxkey/authn/erp'

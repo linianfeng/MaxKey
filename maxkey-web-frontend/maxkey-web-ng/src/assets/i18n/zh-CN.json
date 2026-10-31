@@ -1,4 +1,26 @@
 {
+  "voion": {
+    "group": "旺盈集团",
+    "platform": "统一身份认证",
+    "headline.first": "连接每一份力量",
+    "headline.second": "让协同，更进一步",
+    "description": "一个账号，连接旺盈集团的每一种可能。",
+    "manufacturing": "旺盈集团一站式包装服务：设计研发、智能制造、供应链管理",
+    "signature": "共创价值 · 共享未来",
+    "copyright": "版权所有",
+    "welcome": "欢迎回到旺盈",
+    "login-description": "登录集团统一身份认证平台",
+    "account": "集团账号",
+    "placeholder.account": "请输入集团账号",
+    "placeholder.password": "请输入密码",
+    "placeholder.captcha": "请输入验证码",
+    "password.show": "显示密码",
+    "password.hide": "隐藏密码",
+    "captcha.refresh": "刷新验证码",
+    "qr.expired": "二维码已过期",
+    "qr.refresh": "刷新",
+    "account-tip": "请使用集团统一账号登录"
+  },
 	"app.title": "单点登录认证系统",
 	"mxk": {
 		"title": "单点登录认证系统",

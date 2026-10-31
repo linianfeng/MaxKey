@@ -1,0 +1,34 @@
+{
+  "date": "2026-10-30",
+  "server": "192.168.124.42",
+  "directory": "/opt/voion-sso",
+  "mode": "read-only inspection; no ERP configuration enabled",
+  "erpEnabled": false,
+  "erpConnectionConfigured": false,
+  "erpServiceKeysConfigured": false,
+  "erpTcp1433FromServer": "reachable",
+  "authImage": "sha256:4410908cc651b22f0cc60df8e3712bcad80743d2da76eb3835b4bc12c64a4eb0",
+  "adminImage": "sha256:d8a7dc5f198a258df05c4fdb0a511d55709139080cffb3a51e5d66bf71b9a3e5",
+  "authJarInspection": {
+    "erpMigrationServiceIncluded": true,
+    "sqlServerJdbcDriverIncluded": true,
+    "configurationRestrictedToLocalDatabase": true,
+    "repositoryRestrictedToLocalDatabase": true
+  },
+  "mysqlExtensionTables": [
+    "mxk_voion_migration",
+    "mxk_voion_operation",
+    "mxk_voion_nonce",
+    "mxk_voion_attempt",
+    "mxk_voion_password_history"
+  ],
+  "mysqlColumnsAndUniqueIndexesMatchCurrentMigrationScript": true,
+  "migrationRows": 0,
+  "operationRows": 0,
+  "bridgeUnsignedProbe": {
+    "http": 200,
+    "businessCode": 2,
+    "message": "Internal Server Error",
+    "interpretation": "Not a successful credential service response; the ERP controller is conditional on the disabled feature."
+  }
+}

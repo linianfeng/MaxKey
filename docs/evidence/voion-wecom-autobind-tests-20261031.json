@@ -1,0 +1,56 @@
+{
+  "suite": "wecom-erp-auto-binding",
+  "date": "2026-10-31",
+  "environment": "local isolated MySQL 8.4.2 and SQL Server 2022",
+  "suites": [
+    {
+      "name": "org.dromara.maxkey.authn.erp.ErpFederatedLoginCredentialTest",
+      "tests": "3",
+      "skipped": "0",
+      "failures": "0",
+      "errors": "0",
+      "timestamp": "2026-10-31T06:51:01.429Z"
+    },
+    {
+      "name": "org.dromara.maxkey.authn.erp.ErpMigrationIntegrationTest",
+      "tests": "21",
+      "skipped": "0",
+      "failures": "0",
+      "errors": "0",
+      "timestamp": "2026-10-31T06:51:05.090Z"
+    },
+    {
+      "name": "org.dromara.maxkey.authn.erp.ErpMigrationSettingsTest",
+      "tests": "3",
+      "skipped": "0",
+      "failures": "0",
+      "errors": "0",
+      "timestamp": "2026-10-31T06:51:18.480Z"
+    },
+    {
+      "name": "org.dromara.maxkey.authn.erp.ErpPasswordVerifierTest",
+      "tests": "1",
+      "skipped": "0",
+      "failures": "0",
+      "errors": "0",
+      "timestamp": "2026-10-31T06:51:18.496Z"
+    },
+    {
+      "name": "org.dromara.anduin.request.AuthWeChatEnterpriseWebRequestCostTest",
+      "tests": "5",
+      "skipped": "0",
+      "failures": "0",
+      "errors": "0",
+      "timestamp": "2026-10-31T06:51:31.635Z"
+    },
+    {
+      "name": "org.dromara.maxkey.authn.support.socialsignon.WecomErpAutoBindIntegrationTest",
+      "tests": "8",
+      "skipped": "0",
+      "failures": "0",
+      "errors": "0",
+      "timestamp": "2026-10-31T06:51:36.882Z"
+    }
+  ],
+  "total_tests": 41
+}

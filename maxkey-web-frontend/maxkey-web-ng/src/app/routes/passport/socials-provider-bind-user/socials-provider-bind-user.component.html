@@ -1,5 +1,9 @@
-<div *nzModalTitle>绑定</div>
+<div *nzModalTitle>关联集团账号</div>
 <div>
+  <p>企业微信身份已验证，首次使用需要关联集团账号。</p>
+  <p>可先使用集团账号登录，再进入“配置 / 社交关联”绑定企业微信。</p>
+  <button type="button" nz-button nzType="primary" (click)="loginWithGroupAccount()">使用集团账号登录后关联</button>
+  <p style="margin-top: 16px">或使用集团账号已登记的手机号验证：</p>
   <form nz-form [formGroup]="formGroup" (ngSubmit)="onSubmit($event)" se-container="1">
     <nz-form-item style="width: 100%">
       <nz-form-control nzErrorTip="Please input your telephone!">
@@ -10,14 +14,12 @@
     </nz-form-item>
     <nz-form-item style="width: 100%">
       <nz-form-control nzErrorTip="Please input your verification code!">
-        <nz-input-group nzSize="large" nzPrefixIcon="mail" nzSearch>
+        <nz-input-group nzSize="large" nzPrefixIcon="mail">
           <input nz-input formControlName="verificationCode" placeholder="{{ 'mxk.login.text.captcha' | i18n }}" />
         </nz-input-group>
-        <ng-template #suffixSendOtpCodeButton>
-          <button type="button" nz-button nzSize="large" (click)="sendOtpCode()" [disabled]="count > 0" nzBlock [nzLoading]="loading">
-            {{ count ? count + 's' : ('app.register.get-verification-code' | i18n) }}
-          </button>
-        </ng-template>
+        <button type="button" nz-button nzSize="large" (click)="sendOtpCode()" [disabled]="count > 0" nzBlock [nzLoading]="loading">
+          {{ count ? count + 's' : ('app.register.get-verification-code' | i18n) }}
+        </button>
       </nz-form-control>
     </nz-form-item>
   </form>

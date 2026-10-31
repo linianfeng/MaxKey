@@ -29,6 +29,7 @@ bootJar {
 }
 
 dependencies {
+    runtimeOnly 'com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11'
 	
 	implementation project(":maxkey-commons:maxkey-cache")
 	implementation project(":maxkey-commons:maxkey-common")

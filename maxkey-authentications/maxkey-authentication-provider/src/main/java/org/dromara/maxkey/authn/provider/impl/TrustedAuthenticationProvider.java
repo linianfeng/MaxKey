@@ -18,6 +18,8 @@
 package org.dromara.maxkey.authn.provider.impl;
 
 import org.dromara.maxkey.authn.LoginCredential;
+import org.dromara.maxkey.authn.erp.ErpAuthenticationException;
+import org.dromara.maxkey.authn.erp.ErpFederatedLoginCredential;
 import org.dromara.maxkey.authn.provider.AbstractAuthenticationProvider;
 import org.dromara.maxkey.authn.realm.AbstractAuthenticationRealm;
 import org.dromara.maxkey.authn.session.SessionManager;
@@ -55,9 +57,25 @@ public class TrustedAuthenticationProvider extends AbstractAuthenticationProvide
         this.sessionManager = sessionManager;
     }
 
+    /**
+     * 创建受信会话；ERP 企业身份按稳定 ID 加载，避免普通登录的手机号或邮箱回退匹配到其他人。
+     * @param loginCredential 已由服务端上游认证的凭证。
+     * @return 已授权的在线会话。
+     */
     @Override
     public Authentication doAuthenticate(LoginCredential loginCredential) {
-        UserInfo loadeduserInfo = loadUserInfo(loginCredential.getUsername(), "");
+        UserInfo loadeduserInfo;
+        if (loginCredential instanceof ErpFederatedLoginCredential federated) {
+            loadeduserInfo = authenticationRealm.getLoginService().findById(federated.getUserId());
+            if (loadeduserInfo == null || !federated.getUsername().equalsIgnoreCase(loadeduserInfo.getUsername())
+                    || !federated.getInstId().equals(loadeduserInfo.getInstId())) {
+                throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+            }
+            if (loadeduserInfo.getStatus() != 1) throw new ErpAuthenticationException("ACCOUNT_INACTIVE");
+            if (loadeduserInfo.getIsLocked() != 1) throw new ErpAuthenticationException("ACCOUNT_LOCKED");
+        } else {
+            loadeduserInfo = loadUserInfo(loginCredential.getUsername(), "");
+        }
         statusValid(loginCredential , loadeduserInfo);
         if (loadeduserInfo != null) {
             //Validate PasswordPolicy

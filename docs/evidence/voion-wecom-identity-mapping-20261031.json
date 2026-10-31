@@ -1,0 +1,32 @@
+{
+  "scope": "当前统一认证企业微信应用可见范围；未读取或输出密码哈希",
+  "corp": "wx39431934357afd75",
+  "agent": "1000351",
+  "directory_errors": [],
+  "wecom_visible_ids": 30,
+  "erp_total_accounts": 46025,
+  "erp_active_internal_accounts": 9697,
+  "erp_username_duplicate_groups_all": 0,
+  "erp_employee_duplicate_groups_all": 2156,
+  "erp_username_duplicate_groups_active_internal": 0,
+  "erp_employee_duplicate_groups_active_internal": 1390,
+  "matches": {
+    "erp_username": {
+      "unique": 26,
+      "multiple": 0,
+      "none": 4
+    },
+    "erp_employee_number": {
+      "unique": 19,
+      "multiple": 7,
+      "none": 4
+    }
+  },
+  "different_accounts_between_username_and_employee_matches": 7,
+  "maxkey_total_accounts": 61,
+  "maxkey_active_erp_accounts": 1,
+  "wecom_ids_with_existing_active_maxkey_username": 1,
+  "erp_unique_employee_ids_without_local_user": 19,
+  "empty_erp_employee_numbers_active_internal": 101,
+  "reviewed_date": "2026-10-31 Asia/Shanghai"
+}

@@ -1,114 +1,334 @@
-@import '@delon/theme/index';
+:host {
+  display: block;
+  font-family: 'Microsoft YaHei', 'PingFang SC', Arial, sans-serif;
+  color: #253142;
 
-:host ::ng-deep {
-  .container {
+  .passport-page {
     display: flex;
     flex-direction: column;
-    min-height: 100%;
-    background: #f0f2f5;
+    min-height: 100vh;
+    min-height: 100svh;
+    background: #fff;
   }
 
-  .langs {
-    width: 100%;
-    height: 40px;
-    line-height: 44px;
-    text-align: right;
-
-    .anticon {
-      cursor: pointer;
-      margin-top: 24px;
-      margin-right: 24px;
-      font-size: 14px;
-      vertical-align: top;
-    }
-  }
-
-  .wrap {
-    flex: 1;
-    padding: 32px 0;
-  }
-
-  .ant-form-item {
+  .passport-header {
     display: flex;
+    flex-shrink: 0;
+    align-items: center;
     justify-content: space-between;
-    margin-bottom: 24px;
+    height: 96px;
+    padding: 0 5.5%;
   }
 
-  .top {
-    text-align: center;
+  .passport-brand {
+    display: flex;
+    gap: 24px;
+    align-items: center;
+    min-width: 0;
   }
+  // 使用 HR 原始集团标识，仅在容器内隐藏 HR 后缀，不重绘品牌资源。
+  .group-logo {
+    overflow: hidden;
+    display: block;
+    flex-shrink: 0;
+    width: 214px;
+    height: 61px;
 
-  .header {
-    height: 44px;
-    line-height: 44px;
-
-    a {
-      text-decoration: none;
+    img {
+      display: block;
+      width: 301px;
+      max-width: none;
+      height: auto;
     }
   }
 
-  .logo {
-    height: 44px;
-    margin-right: 16px;
+  .brand-divider {
+    width: 1px;
+    height: 30px;
+    background: #e0e4e8;
   }
 
-  .title {
-    position: relative;
-    font-family: 'Myriad Pro', 'Helvetica Neue', Arial, Helvetica, sans-serif;
-    font-size: 33px;
-    font-weight: 600;
-    color: @heading-color;
-    vertical-align: middle;
-  }
-
-  .desc {
-    margin-top: 12px;
-    margin-bottom: 40px;
-    //font-size: @font-size-base;
-    //color: @text-color-secondary;
+  .platform-title {
     font-size: 17px;
+    font-weight: 500;
+    letter-spacing: 1px;
+
+    span {
+      display: block;
+      margin-top: 6px;
+      font-family: Arial, sans-serif;
+      font-size: 10px;
+      font-weight: 400;
+      color: #9298a1;
+      letter-spacing: 0.8px;
+    }
   }
 
-  @media (min-width: @screen-md-min) {
-    .container {
-      //background-image: url('https://gw.alipayobjects.com/zos/rmsportal/TVYTbAXWheQpRcWDaDMu.svg');
-      background-repeat: no-repeat;
-      background-position: center 110px;
-      background-size: 100%;
-    }
+  .tenant-logo {
+    max-width: 180px;
+    max-height: 52px;
+    object-fit: contain;
+  }
 
-    .wrap {
-      padding: 32px 0 24px;
+  .tenant-title {
+    font-size: 20px;
+  }
+
+  .passport-language {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: #69717e;
+  }
+
+  .passport-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(440px, 1fr);
+    flex: 1;
+    min-height: 570px;
+    margin: 0 3%;
+  }
+
+  .brand-panel {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-top: 52px;
+    color: #fff;
+    background: #f34a1c;
+  }
+
+  .brand-copy {
+    padding: 0 11%;
+
+    h1 {
+      margin: 20px 0 18px;
+      font-size: clamp(36px, 3.4vw, 54px);
+      font-weight: 600;
+      line-height: 1.45;
+      color: inherit;
+      letter-spacing: 2px;
     }
   }
-}
 
-[data-theme='dark'] {
-  :host ::ng-deep {
-    .container {
-      background: #141414;
+  .brand-eyebrow {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    font-size: 10px;
+    color: #ffe0d4;
+    letter-spacing: 2.2px;
+  }
+
+  .brand-description {
+    margin: 0 0 24px;
+    font-size: 14px;
+    line-height: 1.9;
+    color: #ffe1d5;
+    letter-spacing: 1px;
+  }
+
+  .manufacturing-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-top: auto;
+  }
+
+  .brand-signature {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 23px 11%;
+    border-top: 1px solid #ffffff28;
+    font-size: 10px;
+    color: #ffe2d7;
+    letter-spacing: 1.5px;
+
+    span:first-child {
+      font-family: Arial, sans-serif;
+      letter-spacing: 2px;
+    }
+  }
+
+  .passport-content {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    padding: 40px 48px;
+  }
+
+  .tenant-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .passport-footer {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 58px;
+    padding: 12px 3%;
+    font-size: 10px;
+    color: #9198a2;
+    letter-spacing: 0.3px;
+
+    span:last-child {
+      font-family: Arial, sans-serif;
+      font-size: 9px;
+      letter-spacing: 1.5px;
+    }
+  }
+  // 密码找回等旧子页面有固定宽度，限制在当前认证容器内以避免手机横向溢出。
+  ::ng-deep .passport-content > * {
+    max-width: 100%;
+  }
+
+  @media (min-width: 761px) and (max-height: 850px) {
+    .passport-header {
+      height: 70px;
     }
 
-    .title {
-      color: fade(@white, 85%);
+    .passport-main {
+      min-height: 0;
     }
 
-    .desc {
-      color: fade(@white, 45%);
+    .brand-panel {
+      padding-top: 28px;
     }
 
-    @media (min-width: @screen-md-min) {
-      .container {
-        background-image: none;
+    .brand-copy h1 {
+      margin: 16px 0 13px;
+      font-size: 36px;
+    }
+
+    .brand-description {
+      margin-bottom: 18px;
+      font-size: 12px;
+    }
+
+    .brand-signature {
+      padding-top: 14px;
+      padding-bottom: 14px;
+    }
+
+    .passport-content {
+      padding: 16px 36px;
+    }
+
+    .passport-footer {
+      min-height: 36px;
+      padding-top: 8px;
+      padding-bottom: 8px;
+    }
+  }
+
+  @media (max-width: 1000px) {
+    .passport-main {
+      grid-template-columns: minmax(0, 1fr) minmax(380px, 1fr);
+      margin: 0 2%;
+    }
+
+    .tenant-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .passport-content {
+      padding-right: 28px;
+      padding-left: 28px;
+    }
+
+    .brand-copy h1 {
+      font-size: 32px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .passport-header {
+      height: 80px;
+      padding: 0 6%;
+    }
+
+    .passport-brand {
+      gap: 12px;
+    }
+
+    .group-logo {
+      width: 160px;
+      height: 46px;
+
+      img {
+        width: 226px;
       }
     }
-  }
-}
 
-[data-theme='compact'] {
-  :host ::ng-deep {
-    .ant-form-item {
-      margin-bottom: 16px;
+    .brand-divider {
+      height: 23px;
+    }
+
+    .platform-title {
+      font-size: 12px;
+      letter-spacing: 0;
+
+      span {
+        display: none;
+      }
+    }
+
+    .passport-language {
+      font-size: 0;
+
+      ::ng-deep nz-icon {
+        font-size: 16px;
+      }
+    }
+
+    .passport-main {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      margin: 0;
+    }
+
+    .brand-panel {
+      padding: 24px 7%;
+    }
+
+    .brand-copy {
+      padding: 0;
+
+      h1 {
+        margin: 13px 0 10px;
+        font-size: 28px;
+        line-height: 1.4;
+        letter-spacing: 1px;
+      }
+    }
+
+    .brand-eyebrow {
+      font-size: 8px;
+      letter-spacing: 1.5px;
+    }
+
+    .brand-description {
+      margin-bottom: 0;
+      font-size: 11px;
+    }
+
+    .manufacturing-image,
+    .brand-signature,
+    .passport-footer span:last-child {
+      display: none;
+    }
+
+    .passport-content {
+      padding: 30px 7%;
+    }
+
+    .passport-footer {
+      justify-content: center;
+      min-height: 54px;
+      padding: 18px 6%;
     }
   }
 }

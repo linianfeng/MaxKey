@@ -14,12 +14,11 @@
  * limitations under the License.
  */
 
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit, OnDestroy, AfterViewInit, inject } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit, OnDestroy, inject } from '@angular/core';
 import { AbstractControl, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { ReuseTabService } from '@delon/abc/reuse-tab';
 import { SettingsService, _HttpClient } from '@delon/theme';
-import { environment } from '@env/environment';
 import { NzSafeAny } from 'ng-zorro-antd/core/types';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { finalize } from 'rxjs/operators';
@@ -31,6 +30,7 @@ import { SocialsProviderService } from '../../../service/socials-provider.servic
 import { CONSTS } from '../../../shared/consts';
 import { SHARED_IMPORTS } from '../../../shared/shared-imports';
 
+/** 集团账号登录入口，沿用 MaxKey 的验证码、扫码及多因素认证流程。 */
 @Component({
   selector: 'passport-login',
   templateUrl: './login.component.html',
@@ -184,6 +184,11 @@ export class UserLoginComponent implements OnInit, OnDestroy {
           this.authnService.navigate({});
         }
       });
+  }
+
+  /** 切换密码可见性，供可键盘操作的显隐按钮调用。 */
+  togglePasswordVisibility(): void {
+    this.passwordVisible = !this.passwordVisible;
   }
 
   // #region fields

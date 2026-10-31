@@ -159,10 +159,11 @@ export class AuthnService {
     return false;
   }
 
+  /** 登录成功后恢复目标页面；外部授权回调可能没有先前的路由引用。 */
   navigate(authJwt: any) {
     // 重新获取 StartupService 内容，我们始终认为应用信息一般都会受当前用户授权范围而影响
     this.startupService.load().subscribe(() => {
-      let url = this.tokenService.referrer!.url || '/';
+      let url = this.tokenService.referrer?.url || '/';
       if (url.includes('/passport')) {
         url = '/';
       }

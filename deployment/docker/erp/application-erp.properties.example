@@ -1,0 +1,13 @@
+# Copy to ../.erp-local/config/application-erp.properties, which is Git-ignored.
+# Credentials below are placeholders. Never point this pilot at a remote ERP database.
+maxkey.voion.erp.enabled=true
+maxkey.voion.erp.source-id=local-erp-pilot
+maxkey.voion.erp.inst-id=1
+maxkey.voion.erp.allowed-users=50125
+maxkey.voion.erp.jdbc-url=jdbc:sqlserver://voion-erp-sql:1433;databaseName=ERPDATANEW_LOCAL;encrypt=true;trustServerCertificate=true;loginTimeout=5;queryTimeout=5
+maxkey.voion.erp.username=sa
+maxkey.voion.erp.password=REPLACE_WITH_LOCAL_SQL_PASSWORD
+maxkey.voion.erp.bridge-secret=REPLACE_WITH_INDEPENDENT_32_CHARACTER_SECRET
+maxkey.voion.erp.reset-secret=REPLACE_WITH_ANOTHER_32_CHARACTER_SECRET
+# Only for the existing loopback-bound local reverse proxy. HTTPS is required by default.
+maxkey.voion.erp.local-http=true

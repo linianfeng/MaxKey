@@ -24,6 +24,7 @@ import java.util.Date;
 import java.util.List;
 
 import org.dromara.maxkey.constants.ConstsDatabase;
+import org.dromara.maxkey.authn.erp.ErpAuthenticationException;
 import org.dromara.maxkey.entity.SocialsAssociate;
 import org.dromara.maxkey.web.WebContext;
 import org.slf4j.Logger;
@@ -49,9 +50,24 @@ public class JdbcSocialsAssociateService   implements SocialsAssociateService{
     private static final String DEFAULT_DEFAULT_UPDATE_STATEMENT= "update mxk_socials_associate  set accesstoken  = ? , socialuserinfo = ? , exattribute = ? ,updateddate = ?  where id = ?";
 
     private final JdbcTemplate jdbcTemplate;
+    private final boolean wecomAutoBindEnabled;
     
+    /**
+     * 创建兼容既有非托管关联规则的持久化服务。
+     * @param jdbcTemplate 主身份库访问。
+     */
     public JdbcSocialsAssociateService(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate=jdbcTemplate;    
+        this(jdbcTemplate, false);
+    }
+
+    /**
+     * 创建带企业微信托管策略的持久化服务。
+     * @param jdbcTemplate 主身份库访问。
+     * @param wecomAutoBindEnabled 是否禁止通过旧入口手工改绑托管企业身份。
+     */
+    public JdbcSocialsAssociateService(JdbcTemplate jdbcTemplate, boolean wecomAutoBindEnabled) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.wecomAutoBindEnabled = wecomAutoBindEnabled;
     }
 
     @Override
@@ -148,13 +164,22 @@ public class JdbcSocialsAssociateService   implements SocialsAssociateService{
         }
     }
 
-	@Override
-	@Transactional
-	public boolean associate(SocialsAssociate socialsAssociate) {
-		this.delete(socialsAssociate);
+    /**
+     * 手工关联普通第三方账号；托管企业身份只能由验证过 OAuth 的自动入口写入。
+     * @param socialsAssociate 已通过原入口授权的手工关联请求。
+     * @return 是否完成关联。
+     */
+    @Override
+    @Transactional
+    public boolean associate(SocialsAssociate socialsAssociate) {
+        // 旧登录绑定接口也调用此入口，必须在删除旧记录前阻止任意客户端 UserId 改绑。
+        if (wecomAutoBindEnabled && "workweixin".equalsIgnoreCase(socialsAssociate.getProvider())) {
+            throw new ErpAuthenticationException("NOT_ALLOWED");
+        }
+        this.delete(socialsAssociate);
         this.insert(socialsAssociate);
-		return true;
-	}
+        return true;
+    }
     
 }
 

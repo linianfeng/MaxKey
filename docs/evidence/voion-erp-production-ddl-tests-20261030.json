@@ -1,0 +1,25 @@
+{
+  "date": "2026-10-30",
+  "result": "passed",
+  "checks": [
+    "one_time_initialization_matches_eight_column_contract",
+    "existing_business_trigger_definitions_preserved",
+    "no_schema_version_or_database_roles_created",
+    "unmanaged_password_update_allowed",
+    "current_java_registration_insert_supported",
+    "managed_profile_and_disable_updates_allowed",
+    "managed_password_update_blocked",
+    "managed_case_only_username_change_blocked",
+    "managed_identity_delete_blocked",
+    "mixed_multirow_update_rolls_back_entire_statement",
+    "null_to_empty_password_change_blocked",
+    "optional_readonly_verification_executes"
+  ],
+  "sqlServerVersion": "16.0.4305.5",
+  "imageId": "sha256:7fb2139341715e8a71843cfc2f02bab6e95f1c52c0fa9f9a6b2e7b761f060780",
+  "scriptSha256": {
+    "sqlserver-migration.production.sql": "9a774767edf0a6e2d8fe2440949a95bad109fb8cbd3e67b2de8a8585fcbd42b7",
+    "sqlserver-verify.production.sql": "5ac0267d71a45a1adbdddec92876d7c2d2f28f265faf1b290b2ef21330c000ac"
+  },
+  "scope": "Disposable local container, synthetic data; delivered SQL executed without rewriting. No production DDL executed."
+}

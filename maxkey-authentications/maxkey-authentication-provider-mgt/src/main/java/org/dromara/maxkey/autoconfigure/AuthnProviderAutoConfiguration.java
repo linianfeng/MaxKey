@@ -36,6 +36,7 @@ import org.springframework.context.annotation.Bean;
 
 
 @AutoConfiguration
+@org.springframework.context.annotation.Import(org.dromara.maxkey.authn.erp.ErpMigrationConfiguration.class)
 public class AuthnProviderAutoConfiguration {
     static final  Logger _logger = LoggerFactory.getLogger(AuthnProviderAutoConfiguration.class);
 

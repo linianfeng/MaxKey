@@ -1,0 +1,17 @@
+{
+  "release": "20261031-wecom-auto1",
+  "auth_image": "voion-sso/auth:20261031-wecom-auto1",
+  "admin_image": "voion-sso/admin:20261031-wecom-auto1",
+  "auth_http": 200,
+  "auth_code": 0,
+  "admin_http": 200,
+  "admin_code": 0,
+  "frontend": "main-GVDTD2DU.js",
+  "auto_binding_enabled": true,
+  "automatic_binding_count": 1,
+  "automatic_binding_duplicate_groups": 0,
+  "inconsistent_auto_bindings": 0,
+  "recent_authentication_errors": 0,
+  "human_verification": "User confirmed direct WeCom login success without account binding prompt on 2026-10-31",
+  "new_erp_sql_required": false
+}

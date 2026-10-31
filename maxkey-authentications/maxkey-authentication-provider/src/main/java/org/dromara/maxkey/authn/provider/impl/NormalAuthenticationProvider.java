@@ -18,6 +18,9 @@
 package org.dromara.maxkey.authn.provider.impl;
 
 import java.text.ParseException;
+import java.util.Optional;
+import org.dromara.maxkey.authn.erp.ErpMigrationService;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import org.dromara.maxkey.authn.LoginCredential;
 import org.dromara.maxkey.authn.jwt.AuthTokenService;
@@ -44,6 +47,9 @@ import org.springframework.security.core.AuthenticationException;
 public class NormalAuthenticationProvider extends AbstractAuthenticationProvider {
     private static final Logger _logger = LoggerFactory.getLogger(NormalAuthenticationProvider.class);
 
+    @Autowired(required=false)
+    private ErpMigrationService erpMigrationService;
+
     @Override
     public String getProviderName() {
         return "normal" + PROVIDER_SUFFIX;
@@ -65,6 +71,11 @@ public class NormalAuthenticationProvider extends AbstractAuthenticationProvider
         this.authTokenService = authTokenService;
     }
 
+    /**
+     * 校验验证码后执行普通密码认证，并在白名单内恢复或完成 ERP 首次迁移。
+     * @param loginCredential 当前登录请求，原始密码仅在本次处理中使用。
+     * @return 成功时返回原有 MaxKey 会话认证对象，失败时返回 null。
+     */
     @Override
     public Authentication doAuthenticate(LoginCredential loginCredential) {
         UsernamePasswordAuthenticationToken authenticationToken = null;
@@ -72,7 +83,7 @@ public class NormalAuthenticationProvider extends AbstractAuthenticationProvider
                 loginCredential.getPrincipal(), getProviderName());
         try {
             
-            _logger.debug("authentication {}" , loginCredential);
+            // 登录请求包含原始密码，不能输出整个凭据对象。
             
             if(this.applicationConfig.getLoginConfig().isCaptcha()) {
                 captchaValid(loginCredential.getState(),loginCredential.getCaptcha());
@@ -82,7 +93,11 @@ public class NormalAuthenticationProvider extends AbstractAuthenticationProvider
     
             emptyUsernameValid(loginCredential.getUsername());
     
-            UserInfo userInfo =  loadUserInfo(loginCredential.getUsername(),loginCredential.getPassword());
+            // ERP 迁移入口必须在验证码之后、未知用户拒绝之前执行。
+            Optional<String> migrated = erpMigrationService == null ? Optional.empty()
+                    : erpMigrationService.authenticate(loginCredential.getUsername(), loginCredential.getPassword());
+            UserInfo userInfo = migrated.isPresent() ? authenticationRealm.loadUserInfoById(migrated.get())
+                    : loadUserInfo(loginCredential.getUsername(),loginCredential.getPassword());
     
             isUserExist(loginCredential , userInfo);
             
@@ -92,7 +107,9 @@ public class NormalAuthenticationProvider extends AbstractAuthenticationProvider
             statusValid(loginCredential , userInfo);
             
             //Match password 
-            authenticationRealm.passwordMatches(userInfo, loginCredential.getPassword());
+            if (migrated.isEmpty()) {
+                authenticationRealm.passwordMatches(userInfo, loginCredential.getPassword());
+            }
 
             //apply PasswordSetType and resetBadPasswordCount
             authenticationRealm.getLoginService().applyPasswordPolicy(userInfo);

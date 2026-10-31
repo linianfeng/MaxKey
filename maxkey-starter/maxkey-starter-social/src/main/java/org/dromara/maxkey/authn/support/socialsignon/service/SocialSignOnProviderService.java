@@ -81,11 +81,20 @@ public class SocialSignOnProviderService{
         return baseUri + "/passport/callback/"+provider;
     }
     
-    public AuthRequest  getAuthRequest(String instId,String provider,String baseUri)  throws Exception {
+    /**
+     * 为当前机构创建独立的第三方授权客户端，企业微信同时携带自建应用标识以支持浏览器登录。
+     * @param instId 当前机构标识。
+     * @param provider 已配置的第三方提供者。
+     * @param baseUri 前端回调根地址。
+     * @return 本次授权使用的客户端；不支持的提供者返回 null。
+     * @throws Exception 提供者配置或授权客户端创建失败。
+     */
+    public AuthRequest getAuthRequest(String instId,String provider,String baseUri) throws Exception {
         AuthRequest authRequest = null;
         AuthConfig authConfig = AuthConfig.builder()
                 .clientId(this.get(instId,provider).getClientId())
                 .clientSecret(this.get(instId,provider).getClientSecret())
+                .agentId(this.get(instId,provider).getAgentId())
                 .redirectUri(getRedirectUri(baseUri , provider))
                 .build();
         

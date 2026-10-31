@@ -31,6 +31,8 @@ import org.dromara.maxkey.persistence.mapper.UserInfoMapper;
 import org.dromara.maxkey.persistence.service.AccountsService;
 import org.dromara.maxkey.persistence.service.PasswordPolicyValidatorService;
 import org.dromara.maxkey.persistence.service.UserInfoService;
+import org.dromara.maxkey.persistence.service.ManagedCredentialService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.dromara.maxkey.web.WebContext;
 import org.dromara.mybatis.jpa.service.impl.JpaServiceImpl;
 import org.slf4j.Logger;
@@ -53,6 +55,9 @@ public class UserInfoServiceImpl extends JpaServiceImpl<UserInfoMapper,UserInfo,
     
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private ObjectProvider<ManagedCredentialService> managedCredentialServices;
     
     @Autowired
     PasswordPolicyValidatorService passwordPolicyValidatorService;
@@ -185,8 +190,17 @@ public class UserInfoServiceImpl extends JpaServiceImpl<UserInfoMapper,UserInfo,
         return null;
     }
     
+    /**
+     * 为原生用户资料保存准备密码；托管账号必须使用统一改密入口。
+     * @param userInfo 待保存的用户资料。
+     * @return 需要单独持久化的密码变更；无密码时返回 null。
+     */
     @Override
     public ChangePassword passwordEncoder(UserInfo userInfo) {
+        if (StringUtils.isNotBlank(userInfo.getPassword()) && managedCredentials(userInfo.getId(), userInfo.getUsername()) != null) {
+            // 托管账号必须经过凭据版本与历史校验，不允许通用保存接口生成另一份密码。
+            throw new IllegalStateException("Managed credentials require the password change service");
+        }
         ChangePassword changePassword = null;
         if(StringUtils.isNotBlank(userInfo.getPassword())) {
             changePassword = new ChangePassword(userInfo);
@@ -228,6 +242,10 @@ public class UserInfoServiceImpl extends JpaServiceImpl<UserInfoMapper,UserInfo,
      */
     @Override
     public boolean changePassword(ChangePassword changePassword) {
+        ManagedCredentialService managed = managedCredentials(changePassword.getUserId(), changePassword.getUsername());
+        if (managed != null) {
+            return managed.changePassword(changePassword, true, true);
+        }
         try {
             WebContext.setAttribute(PasswordPolicyValidatorServiceImpl.PASSWORD_POLICY_VALIDATE_RESULT, "");
             UserInfo userInfo = this.findByUsername(changePassword.getUsername());
@@ -267,6 +285,10 @@ public class UserInfoServiceImpl extends JpaServiceImpl<UserInfoMapper,UserInfo,
      */
     @Override
     public boolean changePassword(ChangePassword changePassword, boolean passwordPolicy) {
+        ManagedCredentialService managed = managedCredentials(changePassword.getUserId(), changePassword.getUsername());
+        if (managed != null) {
+            return managed.changePassword(changePassword, false, passwordPolicy);
+        }
         try {
             _logger.debug("decipherable old : {}" , changePassword.getDecipherable());
             _logger.debug("decipherable new : {}" , PasswordReciprocal.getInstance().encode(changePassword.getDecipherable()));
@@ -286,6 +308,12 @@ public class UserInfoServiceImpl extends JpaServiceImpl<UserInfoMapper,UserInfo,
         return false;
     }
     
+    /** 查找可选托管扩展，未启用时保持原生用户行为。 */
+    private ManagedCredentialService managedCredentials(String userId, String username) {
+        return managedCredentialServices.orderedStream().filter(service -> service.manages(userId, username))
+                .findFirst().orElse(null);
+    }
+
     @Override
     public String randomPassword() {
         return passwordPolicyValidatorService.generateRandomPassword();

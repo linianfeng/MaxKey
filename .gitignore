@@ -57,3 +57,17 @@ maxkey-web-frontend/maxkey-web-ng/dist
 **/out/*
 /.sonarlint
 **/**/package-lock.json
+
+# 本地 ERP 试点凭据与隔离库快照，禁止纳入版本管理。
+/deployment/docker/.env.erp.local
+/deployment/docker/.erp-local/
+
+# 服务器运行时凭据、数据库及备份仅保留在部署主机。
+/deployment/server/.env
+/deployment/server/.env.erp
+/deployment/server/secrets/
+/deployment/server/data/
+/deployment/server/backups/
+/deployment/server/init/
+/deployment/server/releases/
+/deployment/server/web/

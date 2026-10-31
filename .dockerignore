@@ -1,0 +1,7 @@
+.git
+.codegraph
+.gradle
+**/node_modules
+**/.env*
+**/.erp-local
+**/*.log

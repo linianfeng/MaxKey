@@ -16,15 +16,18 @@
 
 import { Component, ChangeDetectorRef, Input, OnInit, inject } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
 import { I18NService } from '@core';
 import { ReuseTabService } from '@delon/abc/reuse-tab';
 import { ALAIN_I18N_TOKEN } from '@delon/theme';
 import { NzMessageService } from 'ng-zorro-antd/message';
-import { NzModalRef } from 'ng-zorro-antd/modal';
+import { NZ_MODAL_DATA, NzModalRef } from 'ng-zorro-antd/modal';
+import { finalize } from 'rxjs/operators';
 
 import { AuthnService } from '../../../service/authn.service';
 import { SocialsProviderService } from '../../../service/socials-provider.service';
 import { SHARED_IMPORTS } from '../../../shared/shared-imports';
+import { CONSTS } from '../../../shared/consts';
 
 @Component({
   selector: 'app-socials-provider-binduser',
@@ -39,8 +42,11 @@ import { SHARED_IMPORTS } from '../../../shared/shared-imports';
   imports: [...SHARED_IMPORTS],
   styleUrls: ['./socials-provider-bind-user.component.less']
 })
+/** 首次社交登录的集团账号关联窗口，提供已登录账号关联和短信验证入口。 */
 export class SocialsProviderBindUserComponent implements OnInit {
+  /** 待关联的第三方用户标识，由认证回调传入。 */
   @Input() socialUserId?: string;
+  /** 当前身份提供者。 */
   @Input() provider?: string;
   loading = false;
   count = 0;
@@ -52,24 +58,30 @@ export class SocialsProviderBindUserComponent implements OnInit {
   private readonly msg = inject(NzMessageService);
   private readonly socialsProviderService = inject(SocialsProviderService);
   private readonly i18n = inject<I18NService>(ALAIN_I18N_TOKEN);
-  private readonly reuseTabService = inject(ReuseTabService);
+  // 登录布局不提供标签页复用服务，关联窗口不能强制依赖后台布局的服务。
+  private readonly reuseTabService = inject(ReuseTabService, { optional: true });
   private readonly cdr = inject(ChangeDetectorRef);
+  private readonly router = inject(Router);
+  private readonly modalData = inject<{ socialUserId?: string; provider?: string }>(NZ_MODAL_DATA, { optional: true });
 
+  /** 使用弹窗注入的数据初始化关联表单，nzData 不会自动设置 @Input。 */
   ngOnInit(): void {
+    this.socialUserId = this.modalData?.socialUserId ?? this.socialUserId;
+    this.provider = this.modalData?.provider ?? this.provider;
     this.formGroup = this.fb.group({
       telephone: [null, [Validators.required]],
       verificationCode: [null, [Validators.required]]
     });
-    console.log('bind open form : ', this.provider, this.socialUserId);
   }
 
+  /** 取消本次关联，不保留已经使用的一次性授权码。 */
   onClose(e: MouseEvent): void {
     e.preventDefault();
     this.modalRef.destroy({ refresh: false });
   }
 
+  /** 验证短信凭据，关联成功后保存登录会话并离开弹窗。 */
   onSubmit(e: MouseEvent): void {
-    console.log('this.formGroup.valid', this.formGroup.valid);
     //表单验证
     if (this.formGroup.valid) {
       let request = {
@@ -81,9 +93,10 @@ export class SocialsProviderBindUserComponent implements OnInit {
       this.authnService.bindSocialsUser(request).subscribe(res => {
         if (res.code === 0) {
           // 清空路由复用信息
-          this.reuseTabService.clear();
+          this.reuseTabService?.clear();
           // 设置用户Token信息
           this.authnService.auth(res.data);
+          this.modalRef.destroy({ refresh: true });
           this.authnService.navigate({});
         } else {
           this.msg.error(`绑定失败`);
@@ -101,21 +114,47 @@ export class SocialsProviderBindUserComponent implements OnInit {
     e.preventDefault();
   }
 
+  /** 向已登记手机号发送验证码，只有发送成功才开始重发倒计时。 */
   sendOtpCode(): void {
-    this.authnService.produceOtp({ mobile: this.formGroup.get('telephone')?.value }).subscribe(res => {
-      if (res.code !== 0) {
-        this.msg.error(`发送失败`);
-      } else {
-        this.msg.success(`发送成功`);
-      }
-    });
-    this.count = 59;
-    this.interval$ = setInterval(() => {
-      this.count -= 1;
-      if (this.count <= 0) {
-        clearInterval(this.interval$);
-      }
-      this.cdr.detectChanges();
-    }, 1000);
+    if (this.formGroup.get('telephone')?.invalid) {
+      this.formGroup.get('telephone')?.markAsDirty();
+      return;
+    }
+    this.loading = true;
+    this.authnService
+      .produceOtp({ mobile: this.formGroup.get('telephone')?.value })
+      .pipe(
+        finalize(() => {
+          this.loading = false;
+          this.cdr.detectChanges();
+        })
+      )
+      .subscribe({
+        next: res => {
+          if (res.code !== 0) {
+            this.msg.error(`发送失败`);
+          } else {
+            this.msg.success(`发送成功`);
+            this.count = 59;
+            this.interval$ = setInterval(() => {
+              this.count -= 1;
+              if (this.count <= 0) {
+                clearInterval(this.interval$);
+              }
+              this.cdr.detectChanges();
+            }, 1000);
+          }
+        },
+        error: () => {
+          this.msg.error('验证码发送失败，请使用集团账号登录后关联。');
+        }
+      });
+  }
+
+  /** 先验证集团账号，再在已登录的关联页面绑定企业微信，避免依赖短信通道。 */
+  loginWithGroupAccount(): void {
+    localStorage.setItem(CONSTS.REDIRECT_URI, `${window.location.origin}/maxkey/#/config/socialsassociate`);
+    this.modalRef.destroy({ refresh: false });
+    this.router.navigateByUrl('/passport/login');
   }
 }

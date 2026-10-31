@@ -1,4 +1,26 @@
 {
+  "voion": {
+    "group": "旺盈集團",
+    "platform": "統一身分認證",
+    "headline.first": "連接每一份力量",
+    "headline.second": "讓協同，更進一步",
+    "description": "一個帳號，連接旺盈集團的每一種可能。",
+    "manufacturing": "旺盈集團一站式包裝服務：設計研發、智能製造、供應鏈管理",
+    "signature": "共創價值 · 共享未來",
+    "copyright": "版權所有",
+    "welcome": "歡迎回到旺盈",
+    "login-description": "登入集團統一身分認證平台",
+    "account": "集團帳號",
+    "placeholder.account": "請輸入集團帳號",
+    "placeholder.password": "請輸入密碼",
+    "placeholder.captcha": "請輸入驗證碼",
+    "password.show": "顯示密碼",
+    "password.hide": "隱藏密碼",
+    "captcha.refresh": "更新驗證碼",
+    "qr.expired": "二維碼已過期",
+    "qr.refresh": "更新",
+    "account-tip": "請使用集團統一帳號登入"
+  },
 	"app.title": "單點登錄認證系統",
 	"mxk": {
 		"title": "單點登錄認證系統",

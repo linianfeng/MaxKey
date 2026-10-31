@@ -1,0 +1,50 @@
+{
+  "publicUrl": "https://sso.voion.com",
+  "erpEnabled": true,
+  "erpDatabase": "192.168.8.125/ERPDATANEW",
+  "sourceId": "voion-erp-prod-primary",
+  "enrollment": "all active eligible ERP accounts",
+  "signedVersion": {
+    "http": 200,
+    "code": "NOT_MANAGED"
+  },
+  "replay": {
+    "http": 401,
+    "code": "SERVICE_UNAUTHORIZED"
+  },
+  "unsigned": {
+    "http": 401,
+    "code": "SERVICE_UNAUTHORIZED"
+  },
+  "backendImages": {
+    "auth": "voion-sso/auth:20261030-erp1",
+    "admin": "voion-sso/admin:20261030-erp1"
+  },
+  "loginInitializationAndCaptcha": "passed on both public HTTPS API paths",
+  "credentialFilesMode": "600",
+  "postEnableBackup": "/opt/voion-sso/backups/20261030-123327",
+  "realUserMigrationsPerformedByAgent": 0,
+  "tests": [
+    {
+      "suite": "org.dromara.maxkey.authn.erp.ErpMigrationIntegrationTest",
+      "tests": 12,
+      "skipped": 12,
+      "failures": 0,
+      "errors": 0
+    },
+    {
+      "suite": "org.dromara.maxkey.authn.erp.ErpMigrationSettingsTest",
+      "tests": 3,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0
+    },
+    {
+      "suite": "org.dromara.maxkey.authn.erp.ErpPasswordVerifierTest",
+      "tests": 1,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0
+    }
+  ]
+}

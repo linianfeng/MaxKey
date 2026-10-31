@@ -1,0 +1,43 @@
+services:
+  mysql:
+    ports: !override []
+    volumes: !override
+      - maxkey-mysql-data:/var/lib/mysql
+      - ./docker-mysql/conf.d:/etc/mysql/conf.d:ro
+      - ./docker-mysql/docker-entrypoint-initdb.d:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent && mysql -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD -D maxkey -e 'SELECT 1 FROM mxk_access LIMIT 1' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  maxkey:
+    ports: !override []
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  maxkey-mgt:
+    ports: !override []
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  maxkey-frontend:
+    ports: !override []
+
+  maxkey-mgt-frontend:
+    ports: !override []
+
+  maxkey-nginx:
+    ports: !override
+      - "127.0.0.1:18080:80"
+    depends_on:
+      - maxkey
+      - maxkey-mgt
+      - maxkey-frontend
+      - maxkey-mgt-frontend
+
+volumes:
+  maxkey-mysql-data:

@@ -1,0 +1,58 @@
+services:
+  mysql:
+    ports: !override
+      - "127.0.0.1:13306:3306"
+
+  voion-erp-sql:
+    image: mcr.microsoft.com/mssql/server:2022-CU20-ubuntu-22.04
+    container_name: maxkey-erp-sql
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${ERP_SQL_PASSWORD:?Use the local ERP environment file}
+      MSSQL_MEMORY_LIMIT_MB: "2048"
+    volumes:
+      - voion-erp-data:/var/opt/mssql
+    ports:
+      - "127.0.0.1:11433:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    networks:
+      - maxkey.top
+
+  maxkey:
+    image: maxkey-local:voion-sso
+    build:
+      context: ../..
+      dockerfile: maxkey-webs/maxkey-web-maxkey/Dockerfile
+      args:
+        JAR_FILE: maxkey-webs/maxkey-web-maxkey/build/libs/maxkey-boot-*-ga.jar
+    environment:
+      SPRING_PROFILES_ACTIVE: http,maxkey,erp
+    volumes:
+      - ./.erp-local/config:/maxkey/config:ro
+    depends_on:
+      voion-erp-sql:
+        condition: service_healthy
+
+  maxkey-mgt:
+    image: maxkey-mgt-local:voion-sso
+    build:
+      context: ../..
+      dockerfile: maxkey-webs/maxkey-web-mgt/Dockerfile
+      args:
+        JAR_FILE: maxkey-webs/maxkey-web-mgt/build/libs/maxkey-mgt-boot-*-ga.jar
+    environment:
+      SPRING_PROFILES_ACTIVE: http,maxkey-mgt,erp
+    volumes:
+      - ./.erp-local/config:/maxkey-mgt/config:ro
+    depends_on:
+      voion-erp-sql:
+        condition: service_healthy
+
+volumes:
+  voion-erp-data:

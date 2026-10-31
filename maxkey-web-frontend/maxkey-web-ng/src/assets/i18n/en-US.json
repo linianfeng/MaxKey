@@ -1,4 +1,26 @@
 {
+  "voion": {
+    "group": "VOION Group",
+    "platform": "Unified Identity",
+    "headline.first": "Connected as one.",
+    "headline.second": "Together, we go further.",
+    "description": "One account. Every possibility at VOION.",
+    "manufacturing": "VOION packaging solutions: design and development, intelligent manufacturing and supply chain management",
+    "signature": "Creating value. Growing together.",
+    "copyright": "All rights reserved.",
+    "welcome": "Welcome to VOION",
+    "login-description": "Sign in to the group identity platform",
+    "account": "Group account",
+    "placeholder.account": "Enter your group account",
+    "placeholder.password": "Enter your password",
+    "placeholder.captcha": "Enter the verification code",
+    "password.show": "Show password",
+    "password.hide": "Hide password",
+    "captcha.refresh": "Refresh verification code",
+    "qr.expired": "QR code expired",
+    "qr.refresh": "Refresh",
+    "account-tip": "Sign in with your group account"
+  },
 	"app.title": "Single Sign On System",
 	"mxk": {
 		"title": " Single Sign On System",

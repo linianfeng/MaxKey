@@ -3,6 +3,9 @@ description = "maxkey-starter-social"
 
 
 dependencies {
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:${junitVersion}"
+    // 两库自动关联集成测试需要独立加载 SQL Server 驱动，正式应用由 Web 模块提供运行时依赖。
+    testRuntimeOnly 'com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11'
 	//local jars
 	implementation fileTree(dir: '../maxkey-lib/', include: '*/*.jar')
 	
@@ -16,4 +19,8 @@ dependencies {
 	implementation project(":maxkey-authentications:maxkey-authentication-core")
 	implementation project(":maxkey-authentications:maxkey-authentication-provider")
    
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }

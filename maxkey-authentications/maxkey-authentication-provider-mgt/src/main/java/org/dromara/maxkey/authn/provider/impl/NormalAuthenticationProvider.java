@@ -18,6 +18,8 @@
 package org.dromara.maxkey.authn.provider.impl;
 
 import java.text.ParseException;
+import org.dromara.maxkey.authn.erp.ErpMigrationService;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import org.dromara.maxkey.authn.LoginCredential;
 import org.dromara.maxkey.authn.jwt.AuthTokenService;
@@ -44,6 +46,9 @@ import org.springframework.security.core.AuthenticationException;
 public class NormalAuthenticationProvider extends AbstractAuthenticationProvider {
     private static final Logger _logger = LoggerFactory.getLogger(NormalAuthenticationProvider.class);
 
+    @Autowired(required=false)
+    private ErpMigrationService erpMigrationService;
+
     @Override
     public String getProviderName() {
         return "normal" + PROVIDER_SUFFIX;
@@ -65,6 +70,11 @@ public class NormalAuthenticationProvider extends AbstractAuthenticationProvider
         this.authTokenService = authTokenService;
     }
 
+    /**
+     * 保留管理端验证码及用户类型限制，托管账号复用统一凭据校验和失败计数。
+     * @param loginCredential 当前管理登录请求。
+     * @return 成功时返回管理会话认证对象，失败时返回 null。
+     */
     @Override
     public Authentication doAuthenticate(LoginCredential loginCredential) {
         UsernamePasswordAuthenticationToken authenticationToken = null;
@@ -72,7 +82,7 @@ public class NormalAuthenticationProvider extends AbstractAuthenticationProvider
                 loginCredential.getPrincipal(), getProviderName());
         try {
             
-            _logger.debug("authentication {}" , loginCredential);
+            // 管理登录也不记录完整凭据或会话资料。
             
             if(this.applicationConfig.getLoginConfig().isCaptcha()) {
                 captchaValid(loginCredential.getState(),loginCredential.getCaptcha());
@@ -82,7 +92,11 @@ public class NormalAuthenticationProvider extends AbstractAuthenticationProvider
     
             emptyUsernameValid(loginCredential.getUsername());
     
-            UserInfo userInfo =  loadUserInfo(loginCredential.getUsername(),loginCredential.getPassword());
+            // 管理端不执行首次迁移，仅复用已托管账号的校验和锁定计数。
+            boolean managed = erpMigrationService != null && erpMigrationService.manages(null, loginCredential.getUsername());
+            if (managed) erpMigrationService.verify(loginCredential.getUsername(), loginCredential.getPassword());
+            // 继续使用管理端资料加载器，其既有用户类型限制决定是否允许进入管理端。
+            UserInfo userInfo = loadUserInfo(loginCredential.getUsername(),loginCredential.getPassword());
     
             isUserExist(loginCredential , userInfo);
             
@@ -92,7 +106,7 @@ public class NormalAuthenticationProvider extends AbstractAuthenticationProvider
             statusValid(loginCredential , userInfo);
             
             //Match password 
-            authenticationRealm.passwordMatches(userInfo, loginCredential.getPassword());
+            if (!managed) authenticationRealm.passwordMatches(userInfo, loginCredential.getPassword());
 
             //apply PasswordSetType and resetBadPasswordCount
             authenticationRealm.getLoginService().applyPasswordPolicy(userInfo);

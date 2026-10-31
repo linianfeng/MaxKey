@@ -1,0 +1,263 @@
+{
+  "date": "2026-10-30",
+  "target": "192.168.8.125/ERPDATANEW",
+  "script": "deployment/server/erp/sqlserver-preflight.sql",
+  "mode": "read-only",
+  "diagnosticTls": "encrypted; server certificate trusted for inspection only",
+  "results": {
+    "database": [
+      {
+        "database_name": "ERPDATANEW",
+        "product_version": "16.0.4295.3",
+        "collation_name": "Chinese_PRC_CI_AS"
+      }
+    ],
+    "required_columns": [
+      {
+        "table_name": "pass_hd",
+        "column_name": "autokey",
+        "type_name": "bigint",
+        "max_length": 8,
+        "is_nullable": false
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "user_name",
+        "type_name": "varchar",
+        "max_length": 20,
+        "is_nullable": false
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "idno",
+        "type_name": "varchar",
+        "max_length": 10,
+        "is_nullable": true
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "name_desc",
+        "type_name": "varchar",
+        "max_length": 120,
+        "is_nullable": true
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "valid",
+        "type_name": "varchar",
+        "max_length": 1,
+        "is_nullable": true
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "delmark",
+        "type_name": "char",
+        "max_length": 1,
+        "is_nullable": false
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "custflag",
+        "type_name": "char",
+        "max_length": 1,
+        "is_nullable": true
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "companyid",
+        "type_name": "varchar",
+        "max_length": 10,
+        "is_nullable": false
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "pwd",
+        "type_name": "varchar",
+        "max_length": 100,
+        "is_nullable": true
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "email",
+        "type_name": "varchar",
+        "max_length": 30,
+        "is_nullable": true
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "mobile",
+        "type_name": "varchar",
+        "max_length": 20,
+        "is_nullable": true
+      },
+      {
+        "table_name": "pass_hd",
+        "column_name": "user_group",
+        "type_name": "varchar",
+        "max_length": 20,
+        "is_nullable": true
+      },
+      {
+        "table_name": "sys_account_lockout",
+        "column_name": "user_name",
+        "type_name": "nvarchar",
+        "max_length": 100,
+        "is_nullable": false
+      },
+      {
+        "table_name": "sys_account_lockout",
+        "column_name": "is_locked",
+        "type_name": "bit",
+        "max_length": 1,
+        "is_nullable": false
+      },
+      {
+        "table_name": "sys_account_lockout",
+        "column_name": "unlock_time",
+        "type_name": "datetime",
+        "max_length": 8,
+        "is_nullable": true
+      }
+    ],
+    "account_summary": [
+      {
+        "total_accounts": 46022,
+        "active_not_deleted": 14770,
+        "blank_usernames": 0,
+        "usernames_not_uppercase": 1742,
+        "active_usernames_not_uppercase": 556
+      }
+    ],
+    "duplicate_summary": [
+      {
+        "duplicate_row_id_groups": 0,
+        "normalized_username_duplicate_groups": 0,
+        "employee_number_duplicate_groups": 2156,
+        "active_employee_number_duplicate_groups": 1391
+      }
+    ],
+    "password_shapes": [
+      {
+        "format_shape": "BCRYPT_SHAPE",
+        "total_accounts": 6771,
+        "active_not_deleted": 5951
+      },
+      {
+        "format_shape": "EMPTY",
+        "total_accounts": 264,
+        "active_not_deleted": 13
+      },
+      {
+        "format_shape": "MD5_HEX_SHAPE",
+        "total_accounts": 9198,
+        "active_not_deleted": 3614
+      },
+      {
+        "format_shape": "LEGACY_SHA_BASE64_SHAPE",
+        "total_accounts": 29789,
+        "active_not_deleted": 5192
+      }
+    ],
+    "indexes": [
+      {
+        "table_name": "sys_account_lockout",
+        "index_name": "PK_sys_account_lockout",
+        "is_unique": true,
+        "column_name": "id",
+        "key_ordinal": 1,
+        "is_included_column": false
+      },
+      {
+        "table_name": "sys_account_lockout",
+        "index_name": "IX_sys_account_lockout_user_ip",
+        "is_unique": true,
+        "column_name": "user_name",
+        "key_ordinal": 1,
+        "is_included_column": false
+      },
+      {
+        "table_name": "sys_account_lockout",
+        "index_name": "IX_sys_account_lockout_user_ip",
+        "is_unique": true,
+        "column_name": "ip_address",
+        "key_ordinal": 2,
+        "is_included_column": false
+      },
+      {
+        "table_name": "sys_account_lockout",
+        "index_name": "IX_sys_account_lockout_user_locked",
+        "is_unique": false,
+        "column_name": "user_name",
+        "key_ordinal": 1,
+        "is_included_column": false
+      },
+      {
+        "table_name": "sys_account_lockout",
+        "index_name": "IX_sys_account_lockout_user_locked",
+        "is_unique": false,
+        "column_name": "is_locked",
+        "key_ordinal": 2,
+        "is_included_column": false
+      },
+      {
+        "table_name": "pass_hd",
+        "index_name": "PK__pass_hd__7C9273C575841412",
+        "is_unique": true,
+        "column_name": "user_name",
+        "key_ordinal": 1,
+        "is_included_column": false
+      },
+      {
+        "table_name": "pass_hd",
+        "index_name": "idx_pass_hd_idno",
+        "is_unique": false,
+        "column_name": "idno",
+        "key_ordinal": 1,
+        "is_included_column": false
+      },
+      {
+        "table_name": "pass_hd",
+        "index_name": "idx_uq_sync_pass_hd_autokey",
+        "is_unique": false,
+        "column_name": "autokey",
+        "key_ordinal": 1,
+        "is_included_column": false
+      }
+    ],
+    "migration_objects": [
+      {
+        "migration_table_id": 464605464,
+        "guard_trigger_id": 560605806,
+        "database_view_definition": 1
+      }
+    ],
+    "existing_triggers": [
+      {
+        "name": "trg_pass_hd_update",
+        "is_disabled": false,
+        "definition_visible": 1
+      },
+      {
+        "name": "tr_pass_hd_maxkey_password_guard",
+        "is_disabled": false,
+        "definition_visible": 1
+      },
+      {
+        "name": "trg_sync_pass_hd",
+        "is_disabled": false,
+        "definition_visible": 1
+      }
+    ],
+    "permissions": [
+      {
+        "is_sysadmin": 0,
+        "is_db_owner": 0,
+        "can_create_table": 1,
+        "can_read_accounts": 1,
+        "can_update_accounts": 1,
+        "can_alter_accounts": 0,
+        "can_read_locks": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "release": "20261031-wecom-browser1",
+  "auth_image": "voion-sso/auth:20261031-wecom-browser1",
+  "admin_image": "voion-sso/admin:20261031-wecom-auto1",
+  "auth_running": true,
+  "admin_running": true,
+  "recent_authentication_errors": 0,
+  "browser_authorize_host": "login.work.weixin.qq.com",
+  "browser_authorize_path": "/wwlogin/sso/login",
+  "browser_authorize_login_type": "CorpApp",
+  "browser_authorize_redirect_uri_encoded": true,
+  "browser_page_heading": "企业微信扫码登录",
+  "qr_card_loaded": true,
+  "client_authorize_path_preserved": true,
+  "new_erp_sql_required": false
+}

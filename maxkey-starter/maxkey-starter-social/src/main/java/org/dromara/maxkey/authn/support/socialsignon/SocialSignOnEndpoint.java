@@ -23,7 +23,11 @@ package org.dromara.maxkey.authn.support.socialsignon;
 import org.apache.commons.lang3.StringUtils;
 import org.dromara.anduin.request.AuthMaxkeyRequest;
 import org.dromara.anduin.request.AuthRequest;
+import org.dromara.anduin.request.AuthWeChatEnterpriseWebRequestCost;
 import org.dromara.maxkey.authn.LoginCredential;
+import org.dromara.maxkey.authn.erp.ErpAuthenticationException;
+import org.dromara.maxkey.authn.erp.ErpFederatedLoginCredential;
+import org.dromara.maxkey.authn.support.socialsignon.service.WecomErpAutoBindService;
 import org.dromara.maxkey.authn.annotation.CurrentUser;
 import org.dromara.maxkey.authn.jwt.AuthJwt;
 import org.dromara.maxkey.constants.ConstsLoginType;
@@ -35,12 +39,14 @@ import org.dromara.maxkey.id.uuid.UUID;
 import org.dromara.maxkey.web.WebContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Map;
+import java.util.Locale;
 
 /**
  * @author Crystal.Sea
@@ -51,20 +57,50 @@ import java.util.Map;
 public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
     static final  Logger _logger = LoggerFactory.getLogger(SocialSignOnEndpoint.class);
 
+    @Autowired
+    private WecomErpAutoBindService wecomErpAutoBindService;
+
+    /**
+     * 创建第三方登录授权地址，并生成本次跳转使用的不透明状态值。
+     * @param request 当前请求
+     * @param provider 已配置的第三方提供者
+     * @return 第三方授权地址
+     */
     @GetMapping("/authorize/{provider}")
     public Message<Object> authorize( HttpServletRequest request,@PathVariable String provider) {
         _logger.trace("SocialSignOn provider : {}" , provider);
         String instId = WebContext.getInst().getId();
         String originURL =WebContext.getContextPath(request,false);
-        String authorizationUrl =
-                buildAuthRequest(
-                        instId,
-                        provider,
-                        originURL + applicationConfig.getFrontendUri()
-                ).authorize(authTokenService.genRandomJwt());
+        // JWT 签名可能包含连续连字符，被通用 XSS 过滤器误判；使用不透明随机状态值。
+        AuthRequest authRequest = buildAuthRequest(
+                instId,
+                provider,
+                originURL + applicationConfig.getFrontendUri());
+        String state = UUID.generate().toString();
+        String authorizationUrl;
+        if (authRequest instanceof AuthWeChatEnterpriseWebRequestCost wecom
+                && !isWecomClient(request)) {
+            // 普通浏览器不能打开 open.weixin.qq.com 的客户端专用授权页，改走 PC 网页登录。
+            authorizationUrl = wecom.authorizeBrowser(state);
+        } else {
+            // 企业微信客户端内仍使用工作台免扫码授权，避免改变已有工作台体验。
+            authorizationUrl = authRequest.authorize(state);
+        }
 
         _logger.trace("authorize SocialSignOn : {}" , authorizationUrl);
         return new Message<Object>(authorizationUrl);
+    }
+
+    /**
+     * 判断当前请求是否来自企业微信内置浏览器；普通浏览器不能读取桌面企业微信的登录态。
+     * @param request 当前授权请求。
+     * @return 企业微信客户端内置浏览器返回 true。
+     */
+    private boolean isWecomClient(HttpServletRequest request) {
+        String userAgent = request.getHeader("User-Agent");
+        if (userAgent == null) return false;
+        String normalized = userAgent.toLowerCase(Locale.ROOT);
+        return normalized.contains("wxwork") || normalized.contains("wecom");
     }
 
     @GetMapping("/scanqrcode/{provider}")
@@ -99,10 +135,20 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
         return new Message<>(scanQrProvider);
     }
 
+    /**
+     * 为非托管提供者关联当前登录账号；企业微信托管身份必须通过自动关联入口核验。
+     * @param provider 第三方提供者。
+     * @param userInfo 当前已登录用户。
+     * @param request 第三方回调请求。
+     * @return 手工关联结果。
+     */
     @GetMapping("/bind/{provider}")
     public Message<AuthJwt> bind(@PathVariable String provider,
                                   @CurrentUser UserInfo userInfo,
                                   HttpServletRequest request) {
+        if (wecomErpAutoBindService.applies(provider)) {
+            return new Message<>(Message.ERROR, "企业微信按 ERP 登录名自动关联，请从登录页重新授权，无需手工绑定");
+        }
          //auth call back may exception 
         try {
             String originURL = WebContext.getContextPath(request,false);
@@ -123,6 +169,12 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
         return new Message<>(Message.ERROR);
     }
 
+    /**
+     * 处理第三方授权回调；取得有效用户标识后才查询本地账号关联。
+     * @param provider 第三方提供者
+     * @param request 包含授权码及状态值的请求
+     * @return 登录令牌、账号绑定提示或认证失败信息
+     */
     @GetMapping("/callback/{provider}")
     public Message<AuthJwt> callback(@PathVariable String provider,HttpServletRequest request) {
          //auth call back may exception 
@@ -132,7 +184,16 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
             SocialsAssociate socialsAssociate = 
                     this.authCallback(instId,provider,originURL + applicationConfig.getFrontendUri());
 
-            SocialsAssociate socialssssociate1 = this.socialsAssociateService.get(socialsAssociate);
+            // 第三方认证失败时没有用户标识，不能继续查询关联关系并触发空指针异常。
+            if (socialsAssociate == null) {
+                return new Message<>(Message.ERROR, "第三方认证失败，请重新发起登录或联系管理员");
+            }
+
+            SocialsProvider socialSignOnProvider = socialSignOnProviderService.get(instId,provider);
+            // 必须在查询旧关联之前执行；否则旧关联可绕过 ERP 停用、锁定和企业来源限制。
+            SocialsAssociate socialssssociate1 = wecomErpAutoBindService.applies(provider)
+                    ? wecomErpAutoBindService.bindVerified(socialsAssociate, socialSignOnProvider)
+                    : this.socialsAssociateService.get(socialsAssociate);
         
             _logger.debug("Loaded SocialSignOn Socials Associate : {}",socialssssociate1);
         
@@ -148,9 +209,9 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
             if(socialsAssociate != null) {
                 _logger.debug("Social Sign On from {} mapping to user {}",
                         socialsAssociate.getProvider(),socialsAssociate.getUsername());
-                LoginCredential loginCredential =new LoginCredential(
-                        socialsAssociate.getUsername(),"",ConstsLoginType.SOCIALSIGNON);
-                SocialsProvider socialSignOnProvider = socialSignOnProviderService.get(instId,provider);
+                LoginCredential loginCredential = wecomErpAutoBindService.applies(provider)
+                        ? new ErpFederatedLoginCredential(socialsAssociate.getUserId(), socialsAssociate.getUsername(), instId)
+                        : new LoginCredential(socialsAssociate.getUsername(), "", ConstsLoginType.SOCIALSIGNON);
                 loginCredential.setProvider(socialSignOnProvider.getProviderName());
                 
                 Authentication  authentication = authenticationProvider.authenticate(loginCredential,true);
@@ -161,11 +222,27 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
             }else {
                 
             }
-        }catch(Exception e) {
+        } catch (ErpAuthenticationException e) {
+            _logger.warn("WeCom ERP sign-on rejected: {}", e.getCode());
+            return new Message<>(Message.ERROR, autoBindError(e.getCode()));
+        } catch(Exception e) {
              _logger.error("callback Exception  ",e);
              
         }
         return new Message<>(Message.ERROR);
+    }
+
+    /** 用可操作的中文提示反馈自动关联失败，不向浏览器暴露连接信息或凭据。 */
+    private String autoBindError(String code) {
+        return switch (code) {
+            case "ACCOUNT_NOT_FOUND" -> "企业微信账号未匹配到 ERP 登录名，请联系管理员核对账号";
+            case "ACCOUNT_INACTIVE" -> "集团账号已停用，请联系管理员";
+            case "ACCOUNT_LOCKED" -> "集团账号已锁定，请解锁后重试";
+            case "NOT_ALLOWED" -> "该企业微信身份不在允许的集团内部账号范围内";
+            case "IDENTITY_CONFLICT", "AMBIGUOUS_IDENTITY" -> "账号关联存在冲突，请联系管理员处理";
+            case "MIGRATION_PENDING", "MIGRATION_BUSY" -> "账号正在处理密码迁移，请稍后重试或联系管理员";
+            default -> "集团账号服务暂时不可用，请稍后重试";
+        };
     }
 
 

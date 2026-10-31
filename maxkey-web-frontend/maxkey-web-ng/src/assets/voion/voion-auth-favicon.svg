@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  旺盈集团统一认证网站收藏图标。
+  使用品牌橙 #FA4D09 和白色盾牌钥匙孔，保证在小尺寸下仍能识别认证入口。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">旺盈集团统一认证</title>
+  <defs>
+    <linearGradient id="brandOrange" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FA4D09"/>
+      <stop offset="1" stop-color="#E64508"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#brandOrange)"/>
+  <path fill="#FFFFFF" d="M256 70 400 128v126c0 94-60 160-144 194-84-34-144-100-144-194V128L256 70Z"/>
+  <circle cx="256" cy="221" r="36" fill="#FA4D09"/>
+  <rect x="237" y="244" width="38" height="119" rx="19" fill="#FA4D09"/>
+  <path fill="#FFFFFF" fill-opacity=".18" d="M256 92 376 140v112c0 76-46 131-120 164V92Z"/>
+</svg>
