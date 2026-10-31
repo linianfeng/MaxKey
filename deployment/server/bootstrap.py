@@ -3,17 +3,20 @@ import crypt
 import os
 import secrets
 from pathlib import Path
+from render_nginx import public_settings, write_config
 
-root = Path('/opt/voion-sso')
+root = Path(os.environ.get('SSO_DEPLOY_ROOT', '/opt/voion-sso'))
 os.umask(0o077)
 if (root / '.env').exists():
     raise SystemExit('Existing environment detected; refusing to replace credentials')
+public = public_settings(os.environ.get('SSO_PUBLIC_URL', 'https://sso.voion.com'))
+root.mkdir(parents=True, exist_ok=True)
 admin_password = secrets.token_urlsafe(24) + 'aA9!'
 admin_hash = '{bcrypt}' + crypt.crypt(admin_password, crypt.mksalt(crypt.METHOD_BLOWFISH, rounds=2**11))
 disabled_hash = '{bcrypt}' + crypt.crypt(secrets.token_urlsafe(48), crypt.mksalt(crypt.METHOD_BLOWFISH, rounds=2**11))
 values = {
-    'SSO_HOST': 'sso.voion.com',
-    'SSO_PUBLIC_URL': 'https://sso.voion.com',
+    **public,
+    'SSO_BASE_DOMAIN': public['SSO_HOST'].partition('.')[2] or public['SSO_HOST'],
     # 员工认证 SPA 默认部署在域名根路径；Nginx 仍兼容旧 /maxkey/ 链接。
     'SSO_FRONTEND_PATH': '',
     'SSO_DB_ROOT_PASSWORD': secrets.token_urlsafe(36),
@@ -33,9 +36,11 @@ UPDATE mxk_userinfo SET STATUS=0,PASSWORD='{disabled_hash}',DECIPHERABLE='',SHAR
 UPDATE mxk_userinfo SET PASSWORD='{admin_hash}',DECIPHERABLE='',STATUS=1,ISLOCKED=6,BADPASSWORDCOUNT=0,PASSWORDLASTSETTIME=NOW(),SHAREDSECRET='',EMAIL='',MOBILE='',WORKEMAIL='',DISPLAYNAME='集团管理员' WHERE USERNAME='admin';
 UPDATE mxk_apps SET STATUS=0;
 UPDATE mxk_socials_provider SET STATUS=0;
-UPDATE mxk_institutions SET NAME='旺盈集团',FULLNAME='旺盈集团',DOMAIN='sso.voion.com',CONSOLEDOMAIN='sso.voion.com',frontTitle='旺盈集团统一身份认证',CONSOLETITLE='旺盈集团身份管理',LOGO='./assets/voion/logo.png' WHERE ID='1';
+UPDATE mxk_institutions SET NAME='旺盈集团',FULLNAME='旺盈集团',DOMAIN='{public['SSO_HOST']}',CONSOLEDOMAIN='{public['SSO_HOST']}',frontTitle='旺盈集团统一身份认证',CONSOLETITLE='旺盈集团身份管理',LOGO='./assets/voion/logo.png' WHERE ID='1';
 """
+(root / 'init').mkdir(mode=0o750, exist_ok=True)
 (root / 'init' / '99-bootstrap.sql').write_text(sql, encoding='utf-8')
 os.chmod(root / 'init' / '99-bootstrap.sql', 0o644)
 (root / 'data').mkdir(mode=0o750, exist_ok=True)
+write_config(Path(__file__).with_name('nginx.conf.template'), root / 'nginx.conf', public['SSO_PUBLIC_URL'])
 print('Deployment credentials and administrator bootstrap created; secrets were not printed.')

@@ -17,6 +17,8 @@
 
 旧员工链接 `https://sso.voion.com/maxkey/#/passport/login` 在兼容期内仍可访问。
 
+Nginx 配置从 `nginx.conf.template` 生成。其他组织部署先用 `render_nginx.py --public-url https://<公开域名> --output nginx.conf` 生成配置，不能直接复用旺盈域名的生成示例。首次初始化可设置 `SSO_DEPLOY_ROOT` 和 `SSO_PUBLIC_URL`，由 `bootstrap.py` 同步生成机构域名与代理头。
+
 管理登录：`https://sso.voion.com/maxkey-mgt/#/passport/login`。
 
 ## 首次交付
@@ -60,9 +62,11 @@ cd /opt/voion-sso
 ./backup.sh
 ```
 
-脚本在 `backups/时间戳/` 下保存数据库事务快照、运行配置、密钥及镜像清单，文件仅 root 可读。更新前执行一次并将备份复制到公司的备份存储；本机备份无法覆盖主机磁盘故障。
+脚本在 `backups/时间戳-进程号/` 下保存数据库事务快照、运行配置、密钥、镜像清单及完整静态目录，文件仅 root 可读。默认以脚本所在目录为部署目录，也可用第一个参数指定其他组织的目录。更新前执行一次并将备份复制到公司的备份存储；本机备份无法覆盖主机磁盘故障。
 
-恢复时先停认证、管理和网关，确认所选备份时间；使用备份中的运行配置和对应镜像，再将 `maxkey.sql.gz` 导入 MySQL。完成后启动应用并检查登录初始化与验证码接口。静态资源由 `releases/release-20261030.tar.gz` 恢复，当前支持正式 ERP 的镜像包为 `releases/erp-images-20261030.tar.gz`，运行配置包为 `releases/erp-config-20261030.tar.gz`；ERP 凭据及桥接密钥需从备份恢复。已有完成迁移的账号时不能切回不支持正式 ERP 来源的旧镜像或关闭 ERP 认证。
+根路径发布与兼容、校验、回滚命令见 [根路径迁移方案](../../docs/voion-sso-root-path-migration.md)。更新认证端和网关使用 `docker compose up -d --no-deps auth gateway`，避免因网关依赖一并重建管理端。
+
+恢复时确认所选备份时间，并使用同一备份中的运行配置、镜像和 `web.tar.gz` 静态资源。仅回滚入口时恢复该次发布的配置和静态目录，不覆盖身份库；完整灾难恢复才需要停服务并恢复数据库快照，完成后检查登录初始化与验证码接口。已有完成迁移的账号时不能切回不支持正式 ERP 来源的旧镜像或关闭 ERP 认证。
 
 ## 交付验证
 

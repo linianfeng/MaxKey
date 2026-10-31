@@ -23,7 +23,10 @@ services:
       - maxkey.top
     
   maxkey-frontend:
-    image: maxkeytop/maxkey-frontend:latest
+    image: voion-sso/frontend:local
+    # 根路径构建必须使用本仓库镜像，避免拉取仍使用 /maxkey/ 的上游前端。
+    build:
+      context: ../../maxkey-web-frontend/maxkey-web-ng
     container_name: maxkey-frontend
     hostname: maxkey-frontend
     environment:

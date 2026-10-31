@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import tarfile
 from datetime import datetime, timezone
@@ -27,12 +28,17 @@ def validate_members(archive: tarfile.TarFile) -> None:
         name = PurePosixPath(member.name)
         if name.is_absolute() or ".." in name.parts or (not member.isfile() and not member.isdir()):
             raise RuntimeError(f"Unexpected frontend archive member: {member.name}")
+        # 员工包不能覆盖管理端、认证接口或组织已有的域名认证文件。
+        if name.parts and (name.parts[0] in {"maxkey", "maxkey-mgt", "sign", "maxkey-mgt-api"}
+                           or name.parts[0].startswith("WW_verify_")):
+            raise RuntimeError(f"Reserved deployment path: {member.name}")
 
 
 def parse_args() -> argparse.Namespace:
     """读取服务器发布目录、静态根目录和来源提交。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", required=True, type=Path)
+    parser.add_argument("--sha256", required=True, help="本地构建归档的 SHA-256 指纹")
     parser.add_argument("--release", required=True, type=Path)
     parser.add_argument("--web-root", default=Path("/opt/voion-sso/web"), type=Path)
     parser.add_argument("--source-commit", default="unknown")
@@ -47,17 +53,30 @@ def main() -> None:
     web_root = args.web_root.resolve()
     if not archive.is_file() or not web_root.is_dir():
         raise SystemExit("Archive or web root does not exist")
+    if release == web_root or web_root in release.parents:
+        raise SystemExit("Release and backup must be outside the live web root")
+    if sha256(archive) != args.sha256.lower():
+        raise SystemExit("Frontend archive fingerprint mismatch")
+    # 在写备份和线上文件前检查包格式与根路径，避免错误构建进入发布流程。
+    with tarfile.open(archive, "r:gz") as stream:
+        validate_members(stream)
+        index_member = next((item for item in stream.getmembers()
+                             if PurePosixPath(item.name).as_posix() == "index.html" and item.isfile()), None)
+        if index_member is None:
+            raise SystemExit("Frontend archive does not contain index.html")
+        with stream.extractfile(index_member) as index_stream:
+            index_html = index_stream.read().decode("utf-8")
+        if not re.search(r'<base\s+href=[\"\']/[\"\']\s*/?>', index_html):
+            raise SystemExit("Frontend must be built with base href /")
     release.mkdir(parents=True, exist_ok=True)
     backup = release / "web-before-root-path.tar.gz"
-    if backup.exists():
+    staging = release / "frontend-root"
+    if backup.exists() or staging.exists():
         raise SystemExit("Release already has a backup; refusing to publish twice")
 
     with tarfile.open(backup, "w:gz") as stream:
         stream.add(web_root, arcname="web")
 
-    staging = release / "frontend-root"
-    if staging.exists():
-        shutil.rmtree(staging)
     staging.mkdir()
     with tarfile.open(archive, "r:gz") as stream:
         validate_members(stream)
