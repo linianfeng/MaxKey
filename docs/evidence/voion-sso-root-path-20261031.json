@@ -117,5 +117,7 @@
     "files_checked": 11,
     "passed": true,
     "method": "SHA-256 comparison of live deployment files against local source"
-  }
+  },
+  "backend_default_frontend_uri": "${SSO_FRONTEND_PATH:}",
+  "production_frontend_uri_override_verified": true
 }

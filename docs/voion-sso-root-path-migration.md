@@ -18,6 +18,7 @@
 
 - Angular 生产构建使用 `--base-href /`，前端容器根目录直接包含 `index.html`。
 - `maxkey.server.frontend.uri` 从 `SSO_FRONTEND_PATH` 读取，正式根路径部署时为空字符串。
+- 后端发行配置也采用相同默认值，普通启动脚本不会再自动回到旧 `/maxkey` 路径。
 - `maxkey.server.uri` 仍指向 `/sign`，不要把认证 API 改到根路径。
 - `maxkey.server.mgt.uri` 仍指向 `/maxkey-mgt-api`。
 - Nginx 按路径优先级匹配 `/sign/` 和管理 API，通用 SPA 回退使用 `location /`，不能覆盖这些接口。
