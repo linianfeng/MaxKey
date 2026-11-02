@@ -21,6 +21,22 @@ Nginx 配置从 `nginx.conf.template` 生成。其他组织部署先用 `render_
 
 管理登录：`https://sso.voion.com/maxkey-mgt/#/passport/login`。
 
+员工门户中的“后台”通过内置 CAS 应用进入管理中心。首次部署会停用演示应用，但保留内置管理应用 `622076759805923328` 及其原有管理员组授权。普通用户不能通过该入口进入管理后台。
+
+该应用的 `SERVICE`、`CALLBACKURL` 与 `maxkey.login.cas.service` 必须一致，均为 `${SSO_PUBLIC_URL}/maxkey-mgt/passport/trust/auth/`。此路径由管理前端 `public/passport/trust/auth/index.html` 承接，再将一次性票据转入 Angular 哈希路由；不能直接把带 `#` 的地址登记为 CAS 服务。管理端验票通过容器内网 `http://auth:9527/sign/authz/cas`，不会访问上游示例站点。
+
+已有环境出现“后台”拒绝访问时，先检查内置应用状态、管理员组授权和实际回调；不要重跑 `bootstrap.py`。本次同类问题可在完整备份后定向修复：
+
+```bash
+cd /opt/voion-sso
+./backup.sh
+python3 admin_entry.py --public-url https://sso.voion.com --output repair-admin-entry.sql
+# 审阅后执行；仅更新内置管理应用及 CAS 地址，不修改账号和用户组授权。
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot maxkey' < repair-admin-entry.sql
+```
+
+同时发布上述静态回调页、更新 `config/application-deploy.properties` 的两项 `maxkey.login.cas.*`，并用模板重新生成 Nginx 配置。执行 `docker compose exec -T gateway nginx -t` 后 reload 网关，restart 管理服务以加载文件配置。若修改的是 Compose 环境变量则重建对应服务。重新登录员工门户以刷新会话中的应用权限，再点击“后台”验证直接进入管理中心；还需验证普通用户仍无管理应用授权。已有环境不要重新导入完整 `99-bootstrap.sql`。
+
 ## 首次交付
 
 运行配置使用 `http,maxkey,deploy` 和 `http,maxkey-mgt,deploy` 三层 Spring profile。MySQL、认证服务、管理服务及 Nginx 由 Docker Compose 管理；仅 Nginx 发布 80 端口。容器使用 `unless-stopped` 重启策略，Docker 已启用开机启动。
@@ -33,7 +49,9 @@ cat /opt/voion-sso/secrets/initial-admin.txt
 
 数据库密码、JWT 和刷新签名密钥随机生成并保存在 `.env`，权限为 600。首次初始化脚本检测到 `.env` 即停止，避免重跑意外轮换凭据。不要把 `.env`、凭据、数据库快照或展开后的 Compose 配置提交到版本库。
 
-当前已启用正式 ERP 来源 192.168.8.125 / ERPDATANEW，允许有效 ERP 账号首次登录后迁移；未导入本地试点身份数据。ERP 连接及桥接密钥由权限为 600 的 .env.erp 注入，ERP 服务端交付配置位于 secrets/erp-service-integration.json。上游演示账号、应用和第三方登录供应商仍停用。员工入口使用已确认的旺盈集团 UI 和暖色验证码；管理前端沿用当前管理系统。
+当前已启用正式 ERP 来源 192.168.8.125 / ERPDATANEW，允许有效 ERP 账号首次登录后迁移；未导入本地试点身份数据。ERP 连接及桥接密钥由权限为 600 的 .env.erp 注入，ERP 服务端交付配置位于 secrets/erp-service-integration.json。员工与管理端均使用旺盈集团品牌；管理登录及机构中文编码修复见[管理端品牌修订](../../docs/voion-admin-login-branding.md)。
+
+初始化 SQL 以 UTF-8 保存并显式声明 `SET NAMES utf8mb4`。手动导入也应指定 `mysql --default-character-set=utf8mb4`，避免客户端默认字符集把中文名称保存为乱码。
 
 ## 日常操作
 

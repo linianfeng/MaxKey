@@ -20,16 +20,18 @@ import { HeaderSearch } from './widgets/search';
 import { HeaderTask } from './widgets/task';
 import { HeaderUser } from './widgets/user';
 import { AuthnService } from '../../service/authn.service';
-import { CONSTS } from '../../shared/consts';
+import { versionedAsset } from '../../shared/branding';
 import { knowHost } from '../../shared/utils/knowhost';
 import { LayoutDefaultModule, LayoutDefaultOptions } from '../../theme/layout-default';
 
+/** 管理控制台布局；沿用现有菜单和权限出口，并统一集团品牌展示。 */
 @Component({
   selector: 'layout-basic',
   templateUrl: './basic.html',
+  styleUrls: ['./basic.less'],
   imports: [
     RouterOutlet,
-    //RouterLink,
+    RouterLink,
     I18nPipe,
     LayoutDefaultModule,
     NzIconModule,
@@ -51,16 +53,18 @@ import { LayoutDefaultModule, LayoutDefaultOptions } from '../../theme/layout-de
   ]
 })
 export class LayoutBasic implements OnInit {
-  CONSTS = CONSTS;
   inst: any;
   product = { category: 'Evaluation', verify: false };
   copyrightYear = new Date().getFullYear();
   readonly user = inject(SettingsService).user;
+  /** 页眉标识与登录页使用相同的版本地址。 */
+  readonly groupLogo = versionedAsset('./assets/voion/logo.png');
   private readonly router = inject(Router);
   private readonly authnService = inject(AuthnService);
+  /** 框架导航区域使用集团图标，完整标识在当前布局的页眉中显式展示。 */
   protected options: LayoutDefaultOptions = {
-    logoExpanded: `./assets/logo-full.svg`,
-    logoCollapsed: `./assets/logo.svg`
+    logoExpanded: versionedAsset('./assets/voion/voion-auth-favicon.png'),
+    logoCollapsed: versionedAsset('./assets/voion/voion-auth-favicon.png')
   };
   protected searchToggleStatus = signal(false);
   protected showSettingDrawer = !environment.production;

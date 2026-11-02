@@ -1,0 +1,60 @@
+:host {
+  .admin-brand {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+  }
+
+  // 与认证页使用相同的原始标识裁切，隐藏源图片中的 HR 产品后缀。
+  .admin-brand-logo {
+    overflow: hidden;
+    display: block;
+    flex-shrink: 0;
+    width: 168px;
+    height: 48px;
+
+    img {
+      width: 237px;
+      max-width: none;
+    }
+  }
+
+  .admin-brand-title {
+    font-size: 15px;
+
+    span {
+      margin-left: 8px;
+      color: #ed4b18;
+    }
+  }
+
+  .admin-footer {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 58px;
+    padding: 12px 3%;
+    border-top: 1px solid #edf0f3;
+    font-size: 10px;
+    color: #9198a2;
+    letter-spacing: 0.3px;
+
+    span:last-child {
+      font-family: Arial, sans-serif;
+      font-size: 9px;
+      letter-spacing: 1.5px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .admin-brand-title,
+    .admin-footer span:last-child {
+      display: none;
+    }
+
+    .admin-footer {
+      justify-content: center;
+    }
+  }
+}

@@ -29,6 +29,7 @@ import { AuthnService } from '../../../service/authn.service';
 import { ImageCaptchaService } from '../../../service/image-captcha.service';
 import { SHARED_IMPORTS } from '../../../shared/shared-imports';
 
+/** 管理员账号登录；提交及验证码继续使用管理端原有认证接口。 */
 @Component({
   selector: 'passport-login',
   templateUrl: './login.component.html',
@@ -73,6 +74,11 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   interval$: any;
 
   // #endregion
+
+  /** 切换密码显隐，同时通过按钮的 aria 状态向辅助技术反馈。 */
+  togglePasswordVisibility(): void {
+    this.passwordVisible = !this.passwordVisible;
+  }
 
   ngOnInit(): void {
     //init socials,state

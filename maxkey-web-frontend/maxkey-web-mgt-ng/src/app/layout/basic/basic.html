@@ -1,22 +1,21 @@
 <layout-default [options]="options" [asideUser]="asideUserTpl" [content]="contentTpl" [customError]="null">
   @if (inst.custom) {
-    <layout-default-header-item direction="left">
-      <a href="#">
-        <img src="{{ inst.logo }}" alt="logo" style="height: 50px; float: left" />
-        <div class="alain-default__header-title"> &nbsp;{{ inst.title }} </div>
-      </a>
-    </layout-default-header-item>
+  <layout-default-header-item direction="left">
+    <a href="#">
+      <img src="{{ inst.logo }}" alt="logo" style="height: 50px; float: left" />
+      <div class="alain-default__header-title"> &nbsp;{{ inst.title }} </div>
+    </a>
+  </layout-default-header-item>
   } @else {
-    <layout-default-header-item direction="left">
-      <a href="#">
-        <img src="./assets/logo.png" alt="logo" style="height: 50px; float: left" />
-        <div class="alain-default__header-title">
-          <span style="color: #000099">Max</span>
-          <span style="color: #ffd700">Key</span>
-          {{ 'mxk.title' | i18n }}
-        </div>
-      </a>
-    </layout-default-header-item>
+  <layout-default-header-item direction="left">
+    <a class="admin-brand" routerLink="/dashboard/home">
+        <span class="admin-brand-logo"><img [src]="groupLogo" [alt]="'voion.group' | i18n" /></span>
+      <div class="alain-default__header-title admin-brand-title">
+        {{ 'voion.platform' | i18n }}
+        <span>· {{ 'voion.admin.badge' | i18n }}</span>
+      </div>
+    </a>
+  </layout-default-header-item>
   }
   <!--
       <layout-default-header-item direction="left">
@@ -46,13 +45,6 @@
       <layout-default-header-item direction="right" hidden="mobile">
         <header-icon />
       </layout-default-header-item>-->
-  <layout-default-header-item direction="right" hidden="mobile">
-    <div layout-default-header-item-trigger>
-      <a href="https://www.maxkey.top/zh/about/download.html" target="_blank" style="color: black">
-        <i nz-icon nzType="github" nzTheme="outline"></i>
-      </a>
-    </div>
-  </layout-default-header-item>
   <!--
   <layout-default-header-item direction="right">
     <header-user />
@@ -100,9 +92,7 @@
         -->
     <div nz-dropdown nzTrigger="click" [nzDropdownMenu]="userMenu" class="alain-default__aside-user">
       <div class="alain-default__aside-user-info">
-        <span nz-tooltip nzTooltipTitle="{{ user.name }}"
-          ><strong>{{ user.name }}</strong></span
-        >
+        <span nz-tooltip nzTooltipTitle="{{ user.name }}"><strong>{{ user.name }}</strong></span>
       </div>
     </div>
     <nz-dropdown-menu #userMenu="nzDropdownMenu">
@@ -113,18 +103,11 @@
     <router-outlet />
   </ng-template>
 </layout-default>
-<div style="border-top: 1px solid #e5e5e5; min-height: 120px; text-shadow: 0 1px 0 #fff; margin: 0; text-align: center">
-  <div style="margin-top: 16px">
-    {{ CONSTS.PRODUCT_NAME }}<br />
-    Version {{ CONSTS.VERSION }}<br />
-    Copyright
-    <i nz-icon nzType="copyright"></i>
-    {{ copyrightYear }}
-    <a href="{{ CONSTS.HOME_PAGE }}" target="_blank"> {{ CONSTS.HOME_PAGE }} </a>. <br />
-    {{ CONSTS.LICENSE }}
-  </div>
-</div>
+<footer class="admin-footer">
+  <span>© {{ copyrightYear }} {{ 'voion.group' | i18n }} {{ 'voion.copyright' | i18n }}</span>
+  <span lang="en">VOION GROUP · ADMINISTRATION CONSOLE</span>
+</footer>
 @if (showSettingDrawer) {
-  <setting-drawer />
+<setting-drawer />
 }
 <theme-btn />

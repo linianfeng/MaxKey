@@ -1,7 +1,7 @@
 {
   "app": {
-    "name": "MaxKey",
-    "description": "Maxkey Single Sign On System"
+    "name": "旺盈集团",
+    "description": "旺盈集团统一身份认证管理平台"
   },
   "menu": [
     {
@@ -224,14 +224,6 @@
               "children": []
             }
           ]
-        },
-        {
-          "text": "官方网站",
-          "i18n": "mxk.menu.website",
-          "icon": "anticon-global",
-          "externalLink": "http://www.maxkey.top",
-          "target":"_blank",
-          "children": []
         }
       ]
     }

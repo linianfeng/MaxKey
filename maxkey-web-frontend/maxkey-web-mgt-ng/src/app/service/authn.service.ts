@@ -23,6 +23,7 @@ import * as CryptoJS from 'crypto-js';
 import { CookieService } from 'ngx-cookie-service';
 
 import { CONSTS } from '../shared/consts';
+import { knowHost } from '../shared/utils/knowhost';
 
 @Injectable({
   providedIn: 'root'
@@ -94,12 +95,20 @@ export class AuthnService {
     );
   }
 
+  /** 读取机构显示配置；按当前入口重算品牌标志，兼容旧浏览器缓存中的自定义布局。 */
   getInst() {
-    let strInst = `${localStorage.getItem(CONSTS.INST)}`;
-    if (strInst == null || strInst === '') {
+    const strInst = localStorage.getItem(CONSTS.INST);
+    if (!strInst) {
       return null;
-    } else {
-      return JSON.parse(strInst);
+    }
+    try {
+      const inst = JSON.parse(strInst);
+      if (!inst || typeof inst !== 'object' || Array.isArray(inst)) return null;
+      return { ...inst, custom: !knowHost() };
+    } catch {
+      // 损坏的展示缓存应重新加载，不能阻止管理员访问登录入口。
+      localStorage.removeItem(CONSTS.INST);
+      return null;
     }
   }
 

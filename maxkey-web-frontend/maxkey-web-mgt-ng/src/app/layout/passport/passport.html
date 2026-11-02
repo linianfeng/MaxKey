@@ -1,53 +1,41 @@
-<div class="container">
-  <div nz-row style="border-bottom: 1px solid #e5e5e5; min-height: 60px; text-shadow: 0 1px 0 #fff">
-    <div nz-col nzMd="2"></div>
-    <div nz-col nzMd="2" style="text-align: right">
-      @if (!inst.custom) {
-        <img style="margin-top: 6px" class="logo" src="./assets/logo.png" />
-      }
-      @if (inst.custom) {
-        <img style="margin-top: 6px" class="logo" src="{{ inst.logo }}" />
-      }
-    </div>
-    <div nz-col nzMd="10">
-      @if (!inst.custom) {
-        <div class="title">
-          <span style="color: #000099">Max</span>
-          <span style="color: #ffd700">Key</span>
-          {{ 'mxk.title' | i18n }}
-        </div>
-      }
-      @if (inst.custom) {
-        <div class="title">{{ inst.title }}</div>
-      }
-    </div>
-    <div nz-col nzMd="6"></div>
-    <div nz-col nzXs="0" nzSm="0" nzMd="2">
-      <header-i18n showLangText="false" class="langs" />
-    </div>
-    <div nz-col nzMd="2"></div>
-  </div>
-
-  <div class="wrap">
-    <div class="top" nz-col nzXs="0" nzSm="0" nzMd="24">
-      @if (!inst.custom) {
-        <div class="desc">
-          <b>{{ 'mxk.login.title.sub' | i18n }}</b>
-        </div>
-      }
-    </div>
-    <router-outlet />
-    <global-footer style="border-top: 1px solid #e5e5e5; min-height: 60px; text-shadow: 0 1px 0 #fff">
-      <div style="margin-top: 20px">
-        {{ CONSTS.PRODUCT_NAME }}<br />
-        Version {{ CONSTS.VERSION }}<br />
-        Copyright
-        <i nz-icon nzType="copyright"></i>
-        {{ copyrightYear }}
-        <a href="{{ CONSTS.HOME_PAGE }}" target="_blank"> {{ CONSTS.HOME_PAGE }} </a>. <br />
-        {{ CONSTS.LICENSE }}
+<div class="passport-page">
+  <header class="passport-header">
+    <div class="passport-brand">
+      @if (inst?.custom) {
+      <img class="tenant-logo" [src]="inst.logo" [alt]="inst.name || inst.title" />
+      <span class="tenant-title">{{ inst.title }}</span>
+      } @else {
+      <span class="group-logo">
+          <img [src]="groupLogo" [alt]="'voion.group' | i18n" />
+      </span>
+      <span class="brand-divider" aria-hidden="true"></span>
+      <div class="platform-title">
+        {{ 'voion.platform' | i18n }}
+        <span lang="en">Unified Identity Platform</span>
       </div>
-    </global-footer>
-  </div>
+      }
+      <span class="admin-badge">{{ 'voion.admin.badge' | i18n }}</span>
+    </div>
+    <div class="passport-language"><header-i18n [showLangText]="true" /></div>
+  </header>
+
+  <main class="passport-main" [class.tenant-layout]="inst?.custom">
+    @if (!inst?.custom) {
+    <section class="brand-panel" [attr.aria-label]="'voion.group' | i18n">
+      <div class="brand-copy">
+        <p class="brand-eyebrow" lang="en">VOION GROUP · CONNECTED AS ONE</p>
+        <h1>{{ 'voion.headline.first' | i18n }}<br />{{ 'voion.headline.second' | i18n }}</h1>
+        <p class="brand-description">{{ 'voion.description' | i18n }}</p>
+      </div>
+        <img class="manufacturing-image" [src]="manufacturingImage" [alt]="'voion.manufacturing' | i18n" />
+      <div class="brand-signature"> <span lang="en">VOION GROUP</span><span>{{ 'voion.signature' | i18n }}</span> </div>
+    </section>
+    }
+    <section class="passport-content" [attr.aria-label]="'voion.admin.console' | i18n"><router-outlet /></section>
+  </main>
+
+  <footer class="passport-footer">
+    <span>© {{ copyrightYear }} {{ inst?.custom ? inst.name : ('voion.group' | i18n) }} {{ 'voion.copyright' | i18n }}</span>
+    <span lang="en">{{ inst?.custom ? inst.title : 'VOION GROUP · ADMINISTRATION CONSOLE' }}</span>
+  </footer>
 </div>
-<theme-btn />

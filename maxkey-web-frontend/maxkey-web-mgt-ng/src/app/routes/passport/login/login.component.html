@@ -1,55 +1,83 @@
-<form nz-form [formGroup]="form" (ngSubmit)="submit()" role="form">
+<div class="login-heading">
+  <p class="form-eyebrow">VOION GROUP · MANAGEMENT CONSOLE</p>
+  <h2>{{ 'voion.admin.welcome' | i18n }}</h2>
+  <p>{{ 'voion.admin.login-description' | i18n }}</p>
+</div>
+<form nz-form [formGroup]="form" (ngSubmit)="submit()" role="form" class="login-form">
   @if (error) {
-    <nz-alert nzType="error" [nzMessage]="error" [nzShowIcon]="true" class="mb-lg" />
+    <nz-alert class="login-error" nzType="error" [nzMessage]="error" [nzShowIcon]="true" />
   }
-  <nz-form-item style="width: 100%">
-    <nz-form-control nzErrorTip="">
-      <nz-input-wrapper>
+  <label class="field-label" for="admin-login-username">{{ 'voion.account' | i18n }}</label>
+  <nz-form-item>
+    <nz-form-control [nzErrorTip]="'voion.placeholder.account' | i18n">
+      <nz-input-wrapper class="credential-input">
         <nz-icon nzInputPrefix nzType="user" />
         <input
+          id="admin-login-username"
           nz-input
           formControlName="userName"
-          placeholder="{{ 'mxk.login.text.username' | i18n }}"
-          style="font-weight: bold"
+          autocomplete="username"
+          [placeholder]="'voion.placeholder.account' | i18n"
           nzSize="large"
         />
       </nz-input-wrapper>
     </nz-form-control>
   </nz-form-item>
-  <nz-form-item style="width: 100%">
-    <nz-form-control nzErrorTip="">
-      <nz-input-wrapper>
-        <nz-icon nzInputPrefix nzType="key" style="color: #ffd700" />
-        <input
-          [type]="passwordVisible ? 'text' : 'password'"
-          nz-input
-          placeholder="{{ 'mxk.login.text.password' | i18n }}"
-          formControlName="password"
-          style="font-weight: bold"
-          nzSize="large"
-        />
-        <nz-icon nzInputSuffix [nzType]="passwordVisible ? 'eye' : 'eye-invisible'" (click)="passwordVisible = !passwordVisible" />
-      </nz-input-wrapper>
-    </nz-form-control>
-  </nz-form-item>
-  <nz-form-item style="width: 100%">
-    <nz-form-control nzErrorTip="">
-      <nz-input-wrapper>
+  <label class="field-label" for="admin-login-password">{{ 'mxk.login.text.password' | i18n }}</label>
+  <nz-form-item>
+    <nz-form-control [nzErrorTip]="'voion.placeholder.password' | i18n">
+      <nz-input-wrapper class="credential-input">
         <nz-icon nzInputPrefix nzType="lock" />
         <input
-          style="font-weight: bold"
+          id="admin-login-password"
+          [type]="passwordVisible ? 'text' : 'password'"
+          nz-input
+          formControlName="password"
+          autocomplete="current-password"
+          [placeholder]="'voion.placeholder.password' | i18n"
+          nzSize="large"
+        />
+        <button
+          nzInputSuffix
+          type="button"
+          class="password-toggle"
+          (click)="togglePasswordVisibility()"
+          [attr.aria-label]="(passwordVisible ? 'voion.password.hide' : 'voion.password.show') | i18n"
+          [attr.aria-pressed]="passwordVisible"
+        >
+          <nz-icon [nzType]="passwordVisible ? 'eye' : 'eye-invisible'" />
+        </button>
+      </nz-input-wrapper>
+    </nz-form-control>
+  </nz-form-item>
+  <label class="field-label" for="admin-login-captcha">{{ 'mxk.login.text.captcha' | i18n }}</label>
+  <nz-form-item>
+    <nz-form-control [nzErrorTip]="'voion.placeholder.captcha' | i18n">
+      <div class="captcha-row">
+        <input
+          nz-input
+          id="admin-login-captcha"
+          nzSize="large"
           type="text"
           formControlName="captcha"
-          nz-input
-          placeholder="{{ 'mxk.login.text.captcha' | i18n }}"
+          autocomplete="off"
+          [placeholder]="'voion.placeholder.captcha' | i18n"
         />
-        <nz-icon nzInputSuffix><img style="height: 38px" src="{{ imageCaptcha }}" (click)="getImageCaptcha()" /></nz-icon>
-      </nz-input-wrapper>
+        <button class="captcha-refresh" type="button" (click)="getImageCaptcha()" [attr.aria-label]="'voion.captcha.refresh' | i18n">
+          @if (imageCaptcha) {
+            <img [src]="imageCaptcha" [alt]="'mxk.login.text.captcha' | i18n" />
+          } @else {
+            <nz-icon nzType="reload" />
+          }
+        </button>
+      </div>
     </nz-form-control>
   </nz-form-item>
   <nz-form-item>
-    <button nz-button type="submit" nzType="primary" nzSize="large" [nzLoading]="loading" nzBlock>
-      {{ 'app.login.login' | i18n }}
+    <button nz-button class="login-submit" type="submit" nzType="primary" nzSize="large" [nzLoading]="loading" nzBlock>
+      {{ 'app.login.login' | i18n }}<nz-icon nzType="arrow-right" />
     </button>
   </nz-form-item>
 </form>
+<p class="account-tip">{{ 'voion.account-tip' | i18n }}</p>
+<div class="identity-caption"><nz-icon nzType="safety-certificate" />{{ 'voion.platform' | i18n }}</div>

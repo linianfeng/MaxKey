@@ -3,6 +3,7 @@ import crypt
 import os
 import secrets
 from pathlib import Path
+from admin_entry import render_sql
 from render_nginx import public_settings, write_config
 
 root = Path(os.environ.get('SSO_DEPLOY_ROOT', '/opt/voion-sso'))
@@ -30,7 +31,9 @@ values = {
 (root / 'secrets' / 'initial-admin.txt').write_text('Username: admin\nPassword: ' + admin_password + '\n')
 
 # 清理上游演示账号入口并替换管理员初始密码；不导入本地 ERP 身份数据。
-sql = f"""USE maxkey;
+sql = f"""SET NAMES utf8mb4;
+USE maxkey;
+-- 初始化客户端字符集可能继承 latin1；显式声明 UTF-8，避免中文品牌与管理员名称二次编码。
 -- 同时废弃演示密码，避免依赖不同版本对停用状态的解释。
 UPDATE mxk_userinfo SET STATUS=0,PASSWORD='{disabled_hash}',DECIPHERABLE='',SHAREDSECRET='' WHERE USERNAME <> 'admin';
 UPDATE mxk_userinfo SET PASSWORD='{admin_hash}',DECIPHERABLE='',STATUS=1,ISLOCKED=6,BADPASSWORDCOUNT=0,PASSWORDLASTSETTIME=NOW(),SHAREDSECRET='',EMAIL='',MOBILE='',WORKEMAIL='',DISPLAYNAME='集团管理员' WHERE USERNAME='admin';
@@ -38,6 +41,8 @@ UPDATE mxk_apps SET STATUS=0;
 UPDATE mxk_socials_provider SET STATUS=0;
 UPDATE mxk_institutions SET NAME='旺盈集团',FULLNAME='旺盈集团',DOMAIN='{public['SSO_HOST']}',CONSOLEDOMAIN='{public['SSO_HOST']}',frontTitle='旺盈集团统一身份认证',CONSOLETITLE='旺盈集团身份管理',LOGO='./assets/voion/logo.png' WHERE ID='1';
 """
+# 演示应用全部停用后，只恢复内置管理应用；保留现有管理员组的专属授权。
+sql += render_sql(public['SSO_PUBLIC_URL'])
 (root / 'init').mkdir(mode=0o750, exist_ok=True)
 (root / 'init' / '99-bootstrap.sql').write_text(sql, encoding='utf-8')
 os.chmod(root / 'init' / '99-bootstrap.sql', 0o644)

@@ -20,6 +20,8 @@ import { NzSafeAny } from 'ng-zorro-antd/core/types';
 import { en_US as zorroEnUS, NzI18nService, zh_CN as zorroZhCN, zh_TW as zorroZhTW } from 'ng-zorro-antd/i18n';
 import { Observable } from 'rxjs';
 
+import { versionedAsset } from '../../shared/branding';
+
 interface LangConfigData {
   abbr: string;
   text: string;
@@ -91,10 +93,9 @@ export class I18NService extends AlainI18nBaseService {
     return arr.length <= 1 ? res : `${arr[0]}-${arr[1].toUpperCase()}`;
   }
 
+  /** 加载当前界面版本的语言包，避免旧浏览器缓存导致新文案显示为翻译键名。 */
   loadLangData(lang: string): Observable<NzSafeAny> {
-    //return this.http.get(`./assets/tmp/i18n/${lang}.json`);
-    //maxkey
-    return this.http.get(`./assets/i18n/${lang}.json`);
+    return this.http.get(versionedAsset(`./assets/i18n/${lang}.json`));
   }
 
   use(lang: string, data: Record<string, unknown>): void {

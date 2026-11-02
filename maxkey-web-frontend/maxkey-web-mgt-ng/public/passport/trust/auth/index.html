@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>正在进入管理中心</title>
+  </head>
+  <body>
+    <p>正在验证登录，请稍候……</p>
+    <script>
+      /** 将 CAS 的查询参数转入管理端哈希路由，仅允许跳转到本站固定入口。 */
+      function enterManagement() {
+        const current = new URL(window.location.href);
+        const suffix = /\/passport\/trust\/auth(?:\/index\.html|\/)?$/;
+        const base = current.pathname.replace(suffix, '');
+        const ticket = current.searchParams.get('ticket');
+        // 不信任 service 或外部 redirect 参数；票据仍由管理端服务进行单次 CAS 验证。
+        const route = ticket ? '/passport/trust/auth?ticket=' + encodeURIComponent(ticket) : '/passport/login';
+        window.location.replace(base + '/#' + route);
+      }
+
+      enterManagement();
+    </script>
+  </body>
+</html>

@@ -7,6 +7,7 @@ import { NzSafeAny } from 'ng-zorro-antd/core/types';
 import { Observable, zip, catchError, map } from 'rxjs';
 
 import { PermissionService } from '../../service/permission.service';
+import { versionedAsset } from '../../shared/branding';
 import { CONSTS } from '../../shared/consts';
 import { I18NService } from '../i18n/i18n.service';
 
@@ -38,12 +39,13 @@ export class StartupService {
   private i18n = inject<I18NService>(ALAIN_I18N_TOKEN);
   private permissionService = inject(PermissionService);
 
+  /** 初始化当前版本的语言、应用标题和菜单，兼容已经访问过旧管理页面的浏览器。 */
   load(): Observable<void> {
     const defaultLang = this.i18n.defaultLang;
     // If http request allows anonymous access, you need to add `ALLOW_ANONYMOUS`:
     // this.httpClient.get('/app', { context: new HttpContext().set(ALLOW_ANONYMOUS, this.tokenService.get()?.token ? false : true) })
     //return zip(this.i18n.loadLangData(defaultLang), this.httpClient.get('./assets/tmp/app-data.json')).pipe(
-    return zip(this.i18n.loadLangData(defaultLang), this.httpClient.get('./assets/app-data.json')).pipe(
+    return zip(this.i18n.loadLangData(defaultLang), this.httpClient.get(versionedAsset('./assets/app-data.json'))).pipe(
       // 接收其他拦截器后产生的异常消息
       catchError(res => {
         console.warn(`StartupService.load: Network request failed`, res);
