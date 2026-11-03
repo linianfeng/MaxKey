@@ -1,6 +1,7 @@
 description = "maxkey-protocol-oauth-2.0"
 
 dependencies {
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:${junitVersion}"
 	//local jars
 	implementation fileTree(dir: '../maxkey-lib/*/', include: '*.jar')
 	
@@ -14,4 +15,8 @@ dependencies {
     implementation project(":maxkey-protocols:maxkey-protocol-authorize")
     implementation project(":maxkey-authentications:maxkey-authentication-core")
     implementation project(":maxkey-authentications:maxkey-authentication-provider")
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }

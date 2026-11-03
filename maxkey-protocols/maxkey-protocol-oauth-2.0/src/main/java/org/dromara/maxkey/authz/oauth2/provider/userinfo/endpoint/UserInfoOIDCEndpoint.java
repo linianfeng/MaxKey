@@ -95,13 +95,14 @@ public class UserInfoOIDCEndpoint {
     @Autowired
     protected HttpResponseAdapter httpResponseAdapter;
         
+    /** 根据已验证的访问令牌返回 OIDC 身份资料，登录名与展示姓名保持独立。 */
     @Operation(summary = "OIDC 用户信息接口", description = "请求参数access_token , header Authorization , token ",method="GET")
     @RequestMapping(value=OAuth2Constants.ENDPOINT.ENDPOINT_OPENID_CONNECT_USERINFO, method={RequestMethod.POST, RequestMethod.GET})
     @ResponseBody
     public String connect10aUserInfo(HttpServletRequest request, 
                                      HttpServletResponse response) {
         String access_token =  RequestTokenUtils.resolveAccessToken(request);
-        _logger.debug("access_token {}" , access_token);
+        // 访问令牌及含在线会话信息的完整响应均不能写入诊断日志。
         if (!StringGenerator.uuidMatches(access_token)) {
             return JsonUtils.toString(accessTokenFormatError(access_token));
         }
@@ -138,7 +139,8 @@ public class UserInfoOIDCEndpoint {
                  jwtClaimsSetBuilder.claim("userId", userInfo.getId());
                  jwtClaimsSetBuilder.claim("user", userInfo.getUsername());
                  jwtClaimsSetBuilder.claim("name", userInfo.getDisplayName());
-                 jwtClaimsSetBuilder.claim("preferred_username", userInfo.getDisplayName());
+                 // 姓名可能重复或变更；登录名仅用于展示/一致性核对，永久身份仍由 sub 表达。
+                 jwtClaimsSetBuilder.claim("preferred_username", userInfo.getUsername());
                  jwtClaimsSetBuilder.claim("given_name", userInfo.getGivenName());
                  jwtClaimsSetBuilder.claim("family_name", userInfo.getFamilyName());
                  jwtClaimsSetBuilder.claim("middle_name", userInfo.getMiddleName());
@@ -266,7 +268,6 @@ public class UserInfoOIDCEndpoint {
                 userJson = userInfoJWT.serialize();
             }
             
-            _logger.trace("OpenID Connect Response {}",userJson);
             return userJson;
              
         }catch(OAuth2Exception e){
@@ -277,10 +278,11 @@ public class UserInfoOIDCEndpoint {
         }
     }
     
+    /** 返回格式错误，不把调用方提交的访问令牌回显到响应。 */
     public HashMap<String,Object> accessTokenFormatError(String access_token){
         HashMap<String,Object>atfe=new HashMap<String,Object>();
         atfe.put(OAuth2Exception.ERROR, "token Format Invalid");
-        atfe.put(OAuth2Exception.DESCRIPTION, "access Token Format Invalid , access_token : "+access_token);
+        atfe.put(OAuth2Exception.DESCRIPTION, "access Token Format Invalid");
         
         return atfe;
     }

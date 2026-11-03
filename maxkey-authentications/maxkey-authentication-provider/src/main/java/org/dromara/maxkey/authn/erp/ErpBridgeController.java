@@ -48,13 +48,17 @@ public final class ErpBridgeController {
         try {
             if ((!request.isSecure() && !localHttp) || body.length() > 16384) return denied();
             BridgeRequest input = json.readValue(body, BridgeRequest.class);
-            boolean reset = "RESET".equals(input.action()) || "TOKEN_CHANGE".equals(input.action());
+            boolean reset = "RESET".equals(input.action()) || "TOKEN_CHANGE".equals(input.action()) || "UNLOCK".equals(input.action());
             String key = reset ? settings.resetSecret() : settings.bridgeSecret();
             String timestamp = request.getHeader("X-Voion-Time");
             String nonce = request.getHeader("X-Voion-Nonce");
             String signature = request.getHeader("X-Voion-Signature");
-            if (timestamp == null || nonce == null || signature == null || !nonce.matches("[a-fA-F0-9-]{36}")
-                    || Math.abs(Instant.now().getEpochSecond()-Long.parseLong(timestamp)) > 120) return denied();
+            if (timestamp == null || nonce == null || signature == null
+                    || !nonce.matches("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")) return denied();
+            long time = Long.parseLong(timestamp);
+            long now = Instant.now().getEpochSecond();
+            // 使用区间比较，避免极端时间戳在相减/绝对值运算中溢出。
+            if (time < now - 120 || time > now + 120) return denied();
             String expected = ErpServiceSignature.sign(key, timestamp + "\n" + nonce + "\n" + body);
             if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII), signature.getBytes(StandardCharsets.US_ASCII))) {
                 return denied();
@@ -62,9 +66,16 @@ public final class ErpBridgeController {
             // 在共享数据库中认领 nonce，多实例和进程重启都不能重放同一请求。
             jdbc.update("DELETE FROM mxk_voion_nonce WHERE created_at<DATE_SUB(CURRENT_TIMESTAMP,INTERVAL 5 MINUTE)");
             if (jdbc.update("INSERT IGNORE INTO mxk_voion_nonce(nonce) VALUES (?)", nonce) != 1) return denied();
+            if (("AUTHENTICATE_OR_MIGRATE".equals(input.action()) || "CHECK_IDENTITY".equals(input.action()))
+                    && !settings.sourceId().equals(input.sourceId())) {
+                return ResponseEntity.badRequest().body(new ErpMigrationService.Result("INVALID_REQUEST", null, 0));
+            }
             ErpMigrationService.Result result = switch (input.action()) {
                 case "VERIFY" -> migration.verify(input.username(), input.password());
+                case "AUTHENTICATE_OR_MIGRATE" -> migration.authenticateOrMigrate(input.username(), input.password(), input.operationId());
                 case "VERSION" -> migration.version(input.username());
+                case "CHECK_IDENTITY" -> migration.checkIdentity(input.userId());
+                case "UNLOCK" -> migration.unlock(input.username(), input.operationId());
                 case "CHANGE", "RESET", "TOKEN_CHANGE" -> migration.change(input.username(), input.password(), input.newPassword(), reset,
                         input.operationId(), input.credentialVersion(), true);
                 case "STATUS" -> migration.operation(input.operationId());
@@ -88,14 +99,16 @@ public final class ErpBridgeController {
 
     /**
      * 固定的内部协议；密码字段仅在处理当前请求时使用。
-     * @param action VERIFY、CHANGE、RESET、TOKEN_CHANGE 或 STATUS。
+     * @param action AUTHENTICATE_OR_MIGRATE、VERIFY、VERSION、CHECK_IDENTITY、CHANGE、RESET、TOKEN_CHANGE、UNLOCK 或 STATUS。
+     * @param sourceId ERP 来源环境标识，首次迁移动作必须与服务端配置一致。
+     * @param userId 已验证 OIDC sub，仅 CHECK_IDENTITY 使用。
      * @param username 规范用户名。
      * @param password 当前密码。
      * @param newPassword 新密码。
      * @param operationId 改密幂等标识。
      * @param credentialVersion 调用方观察到的版本。
      */
-    public record BridgeRequest(String action, String username, String password, String newPassword,
+    public record BridgeRequest(String action, String sourceId, String userId, String username, String password, String newPassword,
             String operationId, long credentialVersion) {
         /** 防止框架或调试输出泄漏请求中的密码。 */
         @Override public String toString() { return "BridgeRequest[credentials=redacted]"; }

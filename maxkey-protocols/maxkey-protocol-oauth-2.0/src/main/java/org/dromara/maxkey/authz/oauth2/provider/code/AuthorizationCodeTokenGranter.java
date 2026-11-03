@@ -58,6 +58,7 @@ public class AuthorizationCodeTokenGranter extends AbstractTokenGranter {
         this.authorizationCodeServices = authorizationCodeServices;
     }
 
+    /** 消费一次性授权码并校验客户端、回调和 PKCE；公共客户端必须使用 S256。 */
     @Override
     protected OAuth2Authentication getOAuth2Authentication(ClientDetails client, TokenRequest tokenRequest) {
 
@@ -77,6 +78,10 @@ public class AuthorizationCodeTokenGranter extends AbstractTokenGranter {
         }
 
         OAuth2Request pendingOAuth2Request = storedAuth.getOAuth2Request();
+        // 公共客户端必须把 S256、client_id 和完整回调绑定到已消费的授权码。
+        if (org.dromara.maxkey.authz.oauth2.provider.client.PublicPkceClient.isPublic(client)) {
+            org.dromara.maxkey.authz.oauth2.provider.client.PublicPkceClient.validateCodeBinding(client, pendingOAuth2Request, parameters);
+        }
         // https://jira.springsource.org/browse/SECOAUTH-333
         // This might be null, if the authorization was done without the redirect_uri parameter
         String redirectUriApprovalParameter = 
@@ -128,7 +133,6 @@ public class AuthorizationCodeTokenGranter extends AbstractTokenGranter {
                 || client.getPkce().equalsIgnoreCase(OAuth2Constants.PKCE_TYPE.PKCE_TYPE_YES)) {
             logger.trace("stored CodeChallengeMethod "+ pendingOAuth2Request.getCodeChallengeMethod());
             logger.trace("stored CodeChallenge "+ pendingOAuth2Request.getCodeChallenge());
-            logger.trace("stored codeVerifier "+ codeVerifier);
             if(StringUtils.isBlank(codeVerifier)) {
                 throw new OAuth2Exception("code_verifier can not null.");
             }

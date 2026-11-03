@@ -31,6 +31,8 @@ import org.dromara.maxkey.authz.oauth2.provider.AuthorizationRequest;
 import org.dromara.maxkey.authz.oauth2.provider.OAuth2Authentication;
 import org.dromara.maxkey.authz.oauth2.provider.OAuth2Request;
 import org.dromara.maxkey.authz.oauth2.provider.OAuth2RequestFactory;
+import org.dromara.maxkey.authz.oauth2.provider.ClientDetailsService;
+import org.dromara.maxkey.authz.oauth2.provider.client.PublicPkceClient;
 import org.dromara.maxkey.http.AuthorizationHeader;
 import org.dromara.maxkey.http.AuthorizationHeaderUtils;
 import org.dromara.maxkey.web.WebContext;
@@ -122,6 +124,7 @@ public class TokenEndpointAuthenticationFilter implements Filter {
         this.authenticationDetailsSource = authenticationDetailsSource;
     }
 
+    /** 分派 Token 请求认证；公共客户端配置或请求不合法时返回不含凭据的协议错误。 */
     @Override
     public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException,
             ServletException {
@@ -171,6 +174,14 @@ public class TokenEndpointAuthenticationFilter implements Filter {
 
             onUnsuccessfulAuthentication(request, response, failed);
 
+            return;
+        }
+        catch (org.dromara.maxkey.authz.oauth2.common.exceptions.OAuth2Exception failed) {
+            SecurityContextHolder.clearContext();
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            response.setContentType("application/json");
+            response.setHeader("Cache-Control", "no-store");
+            response.getWriter().write("{\"error\":\"invalid_request\"}");
             return;
         }
 
@@ -230,6 +241,15 @@ public class TokenEndpointAuthenticationFilter implements Filter {
         }
     }
     
+    /**
+     * 验证机密客户端密钥，或对显式登记的公共客户端执行受限的 PKCE 换码检查。
+     * @param request 当前 Token 请求。
+     * @param response 当前响应。
+     * @return 客户端身份；公共客户端的授权码证明在 TokenGranter 中继续验证。
+     * @throws AuthenticationException 客户端认证失败。
+     * @throws IOException 请求处理失败。
+     * @throws ServletException 请求格式无效。
+     */
     public Authentication ClientCredentials(HttpServletRequest request, HttpServletResponse response)
                 throws AuthenticationException, IOException, ServletException {
             if (allowOnlyPost && !"POST".equalsIgnoreCase(request.getMethod())) {
@@ -246,7 +266,16 @@ public class TokenEndpointAuthenticationFilter implements Filter {
                 clientSecret=ahc.getCredential();
             }
             
-            _logger.trace("clientId "+clientId +" , clientSecret " + clientSecret);
+            // 只有持久化配置明确登记 none 才进入公共客户端路径，不能凭请求中的 PKCE 参数绕过密钥。
+            if (clientId != null) {
+                var client = WebContext.getBean("oauth20JdbcClientDetailsService", ClientDetailsService.class)
+                        .loadClientByClientId(clientId, true);
+                if (PublicPkceClient.isPublic(client)) {
+                    PublicPkceClient.validateTokenRequest(client, getSingleValueMap(request));
+                    var principal = new User(clientId, "", client.getAuthorities());
+                    return new UsernamePasswordAuthenticationToken(principal, null, client.getAuthorities());
+                }
+            }
 
             // If the request is already authenticated we can assume that this
             // filter is not needed

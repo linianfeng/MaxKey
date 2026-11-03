@@ -64,6 +64,7 @@ public class OpenidConfigurationEndpoint extends AbstractEndpoint {
         return configurationMetadata(instId,clientId,"PathVariable");
     }
     
+    /** 根据客户端配置生成只读发现文档，不改变缓存中的授权方式或身份配置。 */
     public OpenidConfiguration  configurationMetadata(String instId,String clientId,String param) {
         _logger.debug("instId {} , client_id {}" , instId ,clientId);
         
@@ -106,7 +107,8 @@ public class OpenidConfigurationEndpoint extends AbstractEndpoint {
             openidConfig.setIntrospection_endpoint_auth_methods_supported(introspection_endpoint_auth_methods_supported);                                                  
                                                               
             openidConfig.setIssuer(clientDetails.getIssuer());
-            Set<String> response_types_supported =clientDetails.getAuthorizedGrantTypes();
+            // 发现文档中的 response_type 不能修改缓存的 grant 集合，否则后续换码看到的客户端权限会改变。
+            Set<String> response_types_supported = new HashSet<>(clientDetails.getAuthorizedGrantTypes());
             if(response_types_supported.contains("authorization_code")) {
                 response_types_supported.add("code");
             }

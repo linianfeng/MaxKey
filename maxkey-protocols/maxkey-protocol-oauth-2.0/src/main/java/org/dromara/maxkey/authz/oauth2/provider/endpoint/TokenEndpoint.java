@@ -19,6 +19,7 @@ package org.dromara.maxkey.authz.oauth2.provider.endpoint;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -86,7 +87,7 @@ public class TokenEndpoint extends AbstractEndpoint {
      * HTTP GET is not Supported
      * @param principal
      * @param parameters
-     * @return OAuth2AccessToken Entity
+     * @return 标准 OAuth Token 字段或协议错误响应。
      * @throws HttpRequestMethodNotSupportedException
      */
     @Operation(summary = "OAuth 2.0 获取AccessToken接口", description = "传递参数token等",method="GET")
@@ -94,7 +95,7 @@ public class TokenEndpoint extends AbstractEndpoint {
                                 OAuth2Constants.ENDPOINT.ENDPOINT_TOKEN,
                                 OAuth2Constants.ENDPOINT.ENDPOINT_TENCENT_IOA_TOKEN
                             })
-    public ResponseEntity<OAuth2AccessToken> getAccessToken(@RequestParam
+    public ResponseEntity<Map<String, Object>> getAccessToken(@RequestParam
     Map<String, String> parameters) throws HttpRequestMethodNotSupportedException {
         if (!allowedRequestMethods.contains(HttpMethod.GET)) {
             throw new HttpRequestMethodNotSupportedException("GET");
@@ -102,12 +103,13 @@ public class TokenEndpoint extends AbstractEndpoint {
         return postAccessToken(parameters);
     }
     
+    /** 为已认证的客户端执行授权码等 Token 授权，禁止记录含凭据的完整请求参数。 */
     @Operation(summary = "OAuth 2.0 获取AccessToken接口", description = "传递参数token等",method="POST")
     @PostMapping({
                                 OAuth2Constants.ENDPOINT.ENDPOINT_TOKEN,
                                 OAuth2Constants.ENDPOINT.ENDPOINT_TENCENT_IOA_TOKEN
                             })
-    public ResponseEntity<OAuth2AccessToken> postAccessToken(@RequestParam
+    public ResponseEntity<Map<String, Object>> postAccessToken(@RequestParam
     Map<String, String> parameters) throws HttpRequestMethodNotSupportedException {
         // TokenEndpointAuthenticationFilter
         OAuth2AccessToken token = null;
@@ -151,7 +153,8 @@ public class TokenEndpoint extends AbstractEndpoint {
                 }
             }
             
-            logger.debug("request parameters " + parameters);
+            // 请求中含授权码、PKCE verifier 或客户端密钥，即使 DEBUG 级别也不能记录完整参数。
+            logger.debug("Processing authenticated token request");
             // The scope was requested or determined during the authorization step
             /**crystal.sea
              * code must uuid format
@@ -220,11 +223,29 @@ public class TokenEndpoint extends AbstractEndpoint {
 
 
 
-    private ResponseEntity<OAuth2AccessToken> getResponse(OAuth2AccessToken accessToken) {
+    /**
+     * 显式构造协议响应，避免 Jackson 3 忽略旧 Jackson 2 注解后输出内部 Bean 字段。
+     * 错误描述不回传内部异常，授权码和其他凭据可能包含在底层异常消息中。
+     */
+    private ResponseEntity<Map<String, Object>> getResponse(OAuth2AccessToken accessToken) {
         HttpHeaders headers = new HttpHeaders();
         headers.set("Cache-Control", "no-store");
         headers.set("Pragma", "no-cache");
-        return new ResponseEntity<OAuth2AccessToken>(accessToken, headers, HttpStatus.OK);
+        Map<String, Object> body = new LinkedHashMap<>();
+        var failure = accessToken.getOAuth2Exception();
+        if (failure != null) {
+            body.put(OAuth2AccessToken.ERROR, failure.getOAuth2ErrorCode());
+            body.put(OAuth2AccessToken.ERROR_DESCRIPTION, "Token request rejected");
+            return new ResponseEntity<>(body, headers, HttpStatus.valueOf(failure.getHttpErrorCode()));
+        }
+        body.putAll(accessToken.getAdditionalInformation());
+        body.put(OAuth2AccessToken.ACCESS_TOKEN, accessToken.getValue());
+        body.put(OAuth2AccessToken.TOKEN_TYPE, accessToken.getTokenType());
+        if (accessToken.getExpiration() != null) body.put(OAuth2AccessToken.EXPIRES_IN, accessToken.getExpiresIn());
+        if (accessToken.getRefreshToken() != null) body.put(OAuth2AccessToken.REFRESH_TOKEN, accessToken.getRefreshToken().getValue());
+        if (accessToken.getScope() != null && !accessToken.getScope().isEmpty())
+            body.put(OAuth2AccessToken.SCOPE, String.join(" ", accessToken.getScope()));
+        return new ResponseEntity<>(body, headers, HttpStatus.OK);
     }
 
     private boolean isRefreshTokenRequest(Map<String, String> parameters) {

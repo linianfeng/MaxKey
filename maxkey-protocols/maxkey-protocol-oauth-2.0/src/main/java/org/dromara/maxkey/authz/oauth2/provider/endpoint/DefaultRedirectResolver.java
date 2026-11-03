@@ -27,6 +27,7 @@ import org.dromara.maxkey.authz.oauth2.common.exceptions.InvalidRequestException
 import org.dromara.maxkey.authz.oauth2.common.exceptions.OAuth2Exception;
 import org.dromara.maxkey.authz.oauth2.common.exceptions.RedirectMismatchException;
 import org.dromara.maxkey.entity.apps.oauth2.provider.ClientDetails;
+import org.dromara.maxkey.authz.oauth2.provider.client.PublicPkceClient;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 
@@ -49,8 +50,14 @@ public class DefaultRedirectResolver implements RedirectResolver {
         this.redirectGrantTypes = new HashSet<String>(redirectGrantTypes);
     }
 
+    /** 公共客户端必须严格匹配完整回调；其他既有客户端保留原解析规则。 */
     @Override
     public String resolveRedirect(String requestedRedirect, ClientDetails client) throws OAuth2Exception {
+
+        if (PublicPkceClient.isPublic(client)) {
+            PublicPkceClient.validateRedirect(client, requestedRedirect);
+            return requestedRedirect;
+        }
 
         Set<String> authorizedGrantTypes = client.getAuthorizedGrantTypes();
         if (authorizedGrantTypes.isEmpty()) {

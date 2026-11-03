@@ -117,6 +117,7 @@ public final class ErpMigrationService implements ManagedCredentialService {
                 if (!"IDENTITY_ONLY".equals(mapping.phase()) && !"COMPLETE".equals(mapping.phase())) {
                     throw new ErpAuthenticationException("MIGRATION_PENDING");
                 }
+                if ("COMPLETE".equals(mapping.phase())) checkSourceMapping(mapping);
                 checkFederatedUser(mapping);
                 return new FederatedIdentity(mapping.userId(), mapping.username());
             });
@@ -158,19 +159,87 @@ public final class ErpMigrationService implements ManagedCredentialService {
     public Result verify(String username, String password) {
         Mapping mapping = byName(username);
         if (mapping == null) return new Result("NOT_MANAGED", null, 0);
-        authenticateMapped(mapping, password);
+        if (!"COMPLETE".equals(mapping.phase())) throw new ErpAuthenticationException("MIGRATION_PENDING");
+        withLock("source:" + mapping.rowId(), () -> verifyCompleted(bySource(mapping.rowId()), password));
         Mapping completed = bySource(mapping.rowId());
-        return new Result("SUCCESS", completed.userId(), completed.version());
+        return new Result("SUCCESS", completed.userId(), completed.version(), completed.username());
+    }
+
+    /**
+     * 由 ERP 登录入口执行已迁移账号验证或首次密码迁移。
+     * <p>
+     * 该动作只对明确存在于 ERP 来源库、且通过来源状态和密码校验的账号建立 MaxKey 身份。
+     * 没有来源账号时返回 {@code ACCOUNT_NOT_FOUND}；桥接故障、身份歧义
+     * 和凭据错误均返回明确失败，不能回退到旧 ERP 密码验证。
+     * @param username 用户名或唯一工号。
+     * @param password 用户当前输入密码，仅在本次请求生命周期内使用。
+     * @param operationId 首次迁移幂等操作号，重试必须复用同一值。
+     * @return 规范用户名、MaxKey 用户标识和凭据版本。
+     */
+    public Result authenticateOrMigrate(String username, String password, String operationId) {
+        if (username == null || username.isBlank() || password == null || password.isEmpty()) {
+            throw new ErpAuthenticationException("INVALID_CREDENTIALS");
+        }
+        if (operationId == null || !operationId.matches("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")) {
+            throw new ErpAuthenticationException("INVALID_REQUEST");
+        }
+        try {
+            // 来源库的精确用户名/唯一工号解析优先，禁止同名重建账号继承旧来源行。
+            SqlServerErpRepository.Account candidate = source.find(username);
+            if (candidate == null) throw new ErpAuthenticationException("ACCOUNT_NOT_FOUND");
+            source.checkActive(candidate);
+            if (!settings.allowsUser(candidate.username())) throw new ErpAuthenticationException("NOT_ALLOWED");
+            String digest = ErpServiceSignature.sign(settings.bridgeSecret(), "AUTHENTICATE_OR_MIGRATE\n"
+                    + settings.sourceId() + "\n" + candidate.rowId() + "\n" + password);
+            return withLock("operation:" + operationId, () -> withLock("source:" + candidate.rowId(), () -> {
+                Mapping named = byName(candidate.username());
+                Mapping mapped = bySource(candidate.rowId());
+                if (named != null && (mapped == null || !named.userId().equals(mapped.userId()))) {
+                    throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+                }
+                List<Map<String,Object>> prior = jdbc.queryForList(
+                        "SELECT user_id,request_digest FROM mxk_voion_operation WHERE operation_id=?", operationId);
+                if (!prior.isEmpty() && (mapped == null || !mapped.userId().equals(prior.getFirst().get("user_id"))
+                        || !digest.equals(prior.getFirst().get("request_digest")))) {
+                    throw new ErpAuthenticationException("OPERATION_CONFLICT");
+                }
+                // 即使重试已提交操作也重新验证最新凭据和状态，不能把旧成功结果当作登录证明。
+                String userId = migrate(candidate.rowId(), password, mapped == null ? operationId : mapped.operationId());
+                Mapping completed = bySource(candidate.rowId());
+                if (prior.isEmpty()) {
+                    jdbc.update("INSERT INTO mxk_voion_operation(operation_id,user_id,request_digest,result_code,credential_version) "
+                            + "VALUES (?,?,?,'SUCCESS',?)", operationId, userId, digest, completed.version());
+                }
+                return new Result("SUCCESS", userId, completed.version(), completed.username(), completed.phase());
+            }));
+        } catch (ErpAuthenticationException ex) {
+            throw ex;
+        } catch (DataAccessException ex) {
+            throw new ErpAuthenticationException("SERVICE_UNAVAILABLE");
+        }
     }
 
     /** 同一来源账号的并发首次登录在数据库会话级锁下恢复同一操作。 */
     private String migrate(long sourceRowId, String password) {
+        return migrate(sourceRowId, password, null);
+    }
+
+    /**
+     * 使用调用方操作号执行迁移；已有失败登记只能由同一操作号恢复，避免网络重试生成第二个身份。
+     */
+    private String migrate(long sourceRowId, String password, String requestedOperationId) {
         Mapping mapping = bySource(sourceRowId);
         if (mapping != null && "COMPLETE".equals(mapping.phase())) return verifyCompleted(mapping, password);
         SqlServerErpRepository.Account account = source.findById(sourceRowId);
         source.checkActive(account);
         if (mapping != null && !mapping.username().equalsIgnoreCase(account.username())) {
             throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        }
+        String operationId = requestedOperationId == null || requestedOperationId.isBlank()
+                ? (mapping == null ? UUID.randomUUID().toString() : mapping.operationId()) : requestedOperationId;
+        UUID.fromString(operationId);
+        if (mapping != null && !operationId.equalsIgnoreCase(mapping.operationId())) {
+            throw new ErpAuthenticationException("OPERATION_CONFLICT");
         }
         boolean identityOnly = mapping != null && "IDENTITY_ONLY".equals(mapping.phase());
         if (identityOnly) checkFederatedUser(mapping);
@@ -185,7 +254,7 @@ public final class ErpMigrationService implements ManagedCredentialService {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) throw new ErpAuthenticationException("PASSWORD_POLICY");
         String hash = "{bcrypt}" + encoder.encode(password);
         Mapping prepared = mapping == null ? new Mapping(sourceRowId, UUID.randomUUID().toString(),
-                UUID.randomUUID().toString(), account.username(), UUID.randomUUID().toString(), "PENDING_ERP", 1) : mapping;
+                UUID.randomUUID().toString(), account.username(), operationId, "PENDING_ERP", 1) : mapping;
         transactions.executeWithoutResult(status -> {
             if (mapping == null) {
                 insertUser(account, prepared.userId(), hash, 0);
@@ -195,8 +264,9 @@ public final class ErpMigrationService implements ManagedCredentialService {
             } else {
                 // 回写失败后只能重新验证当前 ERP 密码，不能用残留的临时哈希放行。
                 // 企业认证建立的身份复用原 ID，先冻结到密码迁移完成，避免两种认证并发读到半完成状态。
-                int changed = jdbc.update("UPDATE mxk_userinfo SET password=?,decipherable='',status=0 WHERE id=? AND status=?",
-                        hash, prepared.userId(), identityOnly ? 1 : 0);
+                int changed = jdbc.update("UPDATE mxk_userinfo SET password=?,decipherable='',status=0 "
+                        + "WHERE id=? AND status=? AND instid=? AND username=? AND createdby='VOION_ERP' AND islocked=1",
+                        hash, prepared.userId(), identityOnly ? 1 : 0, settings.instId(), prepared.username());
                 if (changed != 1) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
             }
         });
@@ -239,7 +309,12 @@ public final class ErpMigrationService implements ManagedCredentialService {
 
     /** 每次使用最新账号状态及最新哈希，避免改密后被进程缓存接受旧密码。 */
     private String verifyCompleted(Mapping mapping, String password) {
-        source.checkActive(source.findById(mapping.rowId()));
+        if (mapping == null || !"COMPLETE".equals(mapping.phase())) throw new ErpAuthenticationException("MIGRATION_PENDING");
+        SqlServerErpRepository.Account current = source.findById(mapping.rowId());
+        source.checkActive(current);
+        if (!mapping.username().equals(current.username())) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        checkSourceMapping(mapping);
+        checkFederatedUser(mapping);
         checkAttempts(mapping.username());
         Map<String,Object> user = jdbc.queryForMap("SELECT password,status,islocked,passwordsettype FROM mxk_userinfo WHERE id=?",
                 mapping.userId());
@@ -321,6 +396,11 @@ public final class ErpMigrationService implements ManagedCredentialService {
                     if (!"COMPLETE".equals(fresh.phase())) throw new ErpAuthenticationException("MIGRATION_PENDING");
                     if (expectedVersion != fresh.version()) throw new ErpAuthenticationException("VERSION_CONFLICT");
                     source.checkActive(source.findById(fresh.rowId()));
+                    checkSourceMapping(fresh);
+                    // 重置允许解除密码证明要求，但绝不能修改被移到其他机构或改名的身份。
+                    Integer identity = jdbc.queryForObject("SELECT COUNT(*) FROM mxk_userinfo WHERE id=? AND username=? "
+                            + "AND instid=? AND createdby='VOION_ERP'", Integer.class, fresh.userId(), fresh.username(), settings.instId());
+                    if (identity == null || identity != 1) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
                     Map<String,Object> user = jdbc.queryForMap("SELECT password,status,islocked FROM mxk_userinfo WHERE id=?", fresh.userId());
                     if (((Number)user.get("status")).intValue() != 1) throw new ErpAuthenticationException("ACCOUNT_INACTIVE");
                     if (!reset) {
@@ -391,10 +471,63 @@ public final class ErpMigrationService implements ManagedCredentialService {
         return new Result("SUCCESS", mapping.userId(), mapping.version());
     }
 
+    /**
+     * 在 OIDC 验证后查询映射及当前状态，不以此响应替代 OIDC 认证证明。
+     * @param userId 已验证 sub 对应的 MaxKey ID。
+     * @return 当前可用身份。
+     */
+    public Result checkIdentity(String userId) {
+        Mapping mapped = mapping("inst_id=? AND user_id=?", settings.instId(), userId);
+        if (mapped == null || !"COMPLETE".equals(mapped.phase())) throw new ErpAuthenticationException("MIGRATION_PENDING");
+        SqlServerErpRepository.Account account = source.findById(mapped.rowId());
+        source.checkActive(account);
+        if (!account.username().equals(mapped.username())) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        checkSourceMapping(mapped);
+        checkFederatedUser(mapped);
+        checkAttempts(mapped.username());
+        return new Result("SUCCESS", mapped.userId(), mapped.version(), mapped.username());
+    }
+
+    /**
+     * ERP 已授权的管理解锁，只修改 MaxKey 锁和失败计数，ERP 业务锁由 ERP 自行清除。
+     * @param username 目标规范用户名。
+     * @param operationId 重试复用的 UUID。
+     * @return 已提交的幂等解锁结果。
+     */
+    public Result unlock(String username, String operationId) {
+        UUID.fromString(operationId);
+        Mapping mapped = byName(username);
+        if (mapped == null || !"COMPLETE".equals(mapped.phase())) throw new ErpAuthenticationException("MIGRATION_PENDING");
+        String digest = ErpServiceSignature.sign(settings.resetSecret(), "UNLOCK\n" + mapped.userId());
+        return withLock("source:" + mapped.rowId(), () -> transactions.execute(status -> {
+            List<Map<String,Object>> prior = jdbc.queryForList("SELECT * FROM mxk_voion_operation WHERE operation_id=?", operationId);
+            if (!prior.isEmpty()) {
+                if (!mapped.userId().equals(prior.getFirst().get("user_id")) || !digest.equals(prior.getFirst().get("request_digest")))
+                    throw new ErpAuthenticationException("OPERATION_CONFLICT");
+                return new Result("SUCCESS", mapped.userId(), mapped.version());
+            }
+            checkSourceMapping(mapped);
+            int changed = jdbc.update("UPDATE mxk_userinfo SET islocked=1,badpasswordcount=0 "
+                    + "WHERE id=? AND instid=? AND username=? AND createdby='VOION_ERP'",
+                    mapped.userId(), settings.instId(), mapped.username());
+            if (changed != 1) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+            clearAttempts(mapped.username());
+            jdbc.update("INSERT INTO mxk_voion_operation(operation_id,user_id,request_digest,result_code,credential_version) VALUES (?,?,?,'SUCCESS',?)",
+                    operationId, mapped.userId(), digest, mapped.version());
+            return new Result("SUCCESS", mapped.userId(), mapped.version());
+        }));
+    }
+
     /** 同名原生账号不得被首次 ERP 认证接管。 */
     private boolean existsNative(String name) {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM mxk_userinfo WHERE username=?", Integer.class, name);
         return count != null && count > 0;
+    }
+
+    /** 两库登记的稳定身份必须一致，不能用同名账号或残留操作号替代。 */
+    private void checkSourceMapping(Mapping mapping) {
+        source.checkMapping(mapping.rowId(), settings.sourceId(), mapping.accountId(), mapping.userId(),
+                mapping.username(), mapping.operationId());
     }
 
     /** 通过规范用户名查询当前机构的迁移状态。 */
@@ -412,6 +545,11 @@ public final class ErpMigrationService implements ManagedCredentialService {
         List<Mapping> rows = jdbc.query("SELECT * FROM mxk_voion_migration WHERE " + predicate,
                 (rs,n) -> new Mapping(rs.getLong("source_row_id"),rs.getString("account_id"),rs.getString("user_id"),
                         rs.getString("username"),rs.getString("operation_id"),rs.getString("phase"),rs.getLong("credential_version")), args);
+        if (rows.size() > 1) throw new ErpAuthenticationException("AMBIGUOUS_IDENTITY");
+        if (!rows.isEmpty()) {
+            String actualSource = jdbc.queryForObject("SELECT source_id FROM mxk_voion_migration WHERE user_id=?", String.class, rows.getFirst().userId());
+            if (!settings.sourceId().equals(actualSource)) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        }
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
@@ -504,6 +642,17 @@ public final class ErpMigrationService implements ManagedCredentialService {
      * @param code 稳定结果码。
      * @param userId 已验证的 MaxKey 用户标识。
      * @param credentialVersion 当前凭据版本。
+     * @param username 规范用户名。
+     * @param migrationState 当前迁移状态。
      */
-    public record Result(String code, String userId, long credentialVersion) { }
+    public record Result(String code, String userId, long credentialVersion, String username, String migrationState) {
+        /** 构造已经完成验证的身份结果。 */
+        public Result(String code, String userId, long credentialVersion, String username) {
+            this(code, userId, credentialVersion, username, "SUCCESS".equals(code) ? "COMPLETE" : null);
+        }
+        /** 保持既有桥接动作的构造兼容；这些动作不需要重复返回规范用户名。 */
+        public Result(String code, String userId, long credentialVersion) {
+            this(code, userId, credentialVersion, null, null);
+        }
+    }
 }

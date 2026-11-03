@@ -21,6 +21,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
 import java.io.Serializable;
+import java.util.HashMap;
+import java.util.Map;
 
 import org.dromara.maxkey.entity.apps.oauth2.provider.client.BaseClientDetails;
 import org.springframework.util.StringUtils;
@@ -53,6 +55,25 @@ public class AppsOAuth20Details extends Apps  implements Serializable {
     private Integer refreshTokenValiditySeconds;
 
     private String approvalPrompt;
+
+    /** 管理端必须保留显式客户端认证方式等协议扩展，避免普通编辑改变公共客户端身份。 */
+    private Map<String, Object> additionalInformation = new HashMap<>();
+
+    /**
+     * 获取客户端协议扩展配置。
+     * @return 含 token_endpoint_auth_method 等显式登记信息的映射。
+     */
+    public Map<String, Object> getAdditionalInformation() {
+        return additionalInformation;
+    }
+
+    /**
+     * 设置客户端协议扩展配置；拷贝输入，避免被调用方后续修改。
+     * @param additionalInformation 管理员提交的协议扩展配置。
+     */
+    public void setAdditionalInformation(Map<String, Object> additionalInformation) {
+        this.additionalInformation = additionalInformation == null ? new HashMap<>() : new HashMap<>(additionalInformation);
+    }
 
     // for OpenID Connect
 
@@ -88,8 +109,9 @@ public class AppsOAuth20Details extends Apps  implements Serializable {
     }
 
     /**
-     * 
+     * 将应用及客户端配置转换为管理端编辑模型。
      */
+    // 读取管理端编辑模型时保留协议扩展，避免 UI 编辑静默清除公共客户端登记。
     public static AppsOAuth20Details build(Apps app, BaseClientDetails baseClientDetails) {
     	AppsOAuth20Details detail = new AppsOAuth20Details();
     	detail.id = app.getId();
@@ -150,6 +172,7 @@ public class AppsOAuth20Details extends Apps  implements Serializable {
     	detail.instId = baseClientDetails.getInstId();
     	detail.subject = baseClientDetails.getSubject();
     	detail.userInfoResponse = baseClientDetails.getUserInfoResponse();
+        detail.setAdditionalInformation(baseClientDetails.getAdditionalInformation());
         return detail;
     }
 
@@ -396,6 +419,7 @@ public class AppsOAuth20Details extends Apps  implements Serializable {
         this.instName = instName;
     }
 
+    /** 将管理端模型还原为 OAuth 客户端配置，同时保留显式认证方式和其他协议扩展。 */
     public BaseClientDetails clientDetailsRowMapper() {
         BaseClientDetails baseClientDetails = new BaseClientDetails(this.getId(), this.getId(), this.getScope(),
                 this.getAuthorizedGrantTypes(), "ROLE_CLIENT, ROLE_TRUSTED_CLIENT", this.getRegisteredRedirectUris());
@@ -403,6 +427,7 @@ public class AppsOAuth20Details extends Apps  implements Serializable {
         baseClientDetails.setRefreshTokenValiditySeconds(this.getRefreshTokenValiditySeconds());
         baseClientDetails.setClientSecret(this.getClientSecret());
         baseClientDetails.setAutoApproveScopes(baseClientDetails.getScope());
+        baseClientDetails.setAdditionalInformation(this.getAdditionalInformation());
 
         baseClientDetails.setAudience(this.getAudience());
         baseClientDetails.setIssuer(this.getIssuer());

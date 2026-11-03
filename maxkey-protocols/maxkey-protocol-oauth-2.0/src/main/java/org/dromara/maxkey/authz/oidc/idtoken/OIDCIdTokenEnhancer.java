@@ -29,6 +29,9 @@ import java.util.UUID;
 
 import org.apache.commons.lang3.StringUtils;
 import org.dromara.maxkey.authn.web.AuthorizationUtils;
+import org.dromara.maxkey.authn.SignPrincipal;
+import org.dromara.maxkey.authz.endpoint.adapter.AbstractAuthorizeAdapter;
+import org.dromara.maxkey.authz.oauth2.common.exceptions.InvalidGrantException;
 import org.dromara.maxkey.authz.oauth2.common.DefaultOAuth2AccessToken;
 import org.dromara.maxkey.authz.oauth2.common.OAuth2AccessToken;
 import org.dromara.maxkey.authz.oauth2.provider.ClientDetailsService;
@@ -77,6 +80,12 @@ public class OIDCIdTokenEnhancer implements TokenEnhancer {
         this.clientDetailsService = clientDetailsService;
     }
 
+    /**
+     * 按客户端配置签发 OIDC 身份令牌，subject 必须与 UserInfo 使用同一身份字段。
+     * @param accessToken 已创建的访问令牌。
+     * @param authentication 已验证的授权请求和用户主体。
+     * @return 包含签名 ID Token 的访问令牌响应。
+     */
     @Override
     public OAuth2AccessToken enhance(OAuth2AccessToken accessToken, OAuth2Authentication authentication) {
         OAuth2Request  request=authentication.getOAuth2Request();
@@ -102,7 +111,7 @@ public class OIDCIdTokenEnhancer implements TokenEnhancer {
             }
             
             JWTClaimsSet.Builder builder=new JWTClaimsSet.Builder();
-            builder.subject(authentication.getName())
+            builder.subject(resolveSubject(authentication, clientDetails))
               .expirationTime(accessToken.getExpiration())
               .issuer(clientDetails.getIssuer())
               .issueTime(new Date())
@@ -157,7 +166,7 @@ public class OIDCIdTokenEnhancer implements TokenEnhancer {
                     // sign it with the server's key
                     jwtSignerService.signJwt((SignedJWT) idToken);
                     idTokenString = idToken.serialize();
-                    _logger.debug("idToken {}",idTokenString);
+                _logger.debug("Signed ID token created for client {}", clientDetails.getClientId());
                 }catch(Exception e) {
                     _logger.error("Couldn't create Jwt Signing Exception",e);
                 }
@@ -202,6 +211,20 @@ public class OIDCIdTokenEnhancer implements TokenEnhancer {
             }
         }
         return accessToken;
+    }
+
+    /** 永久 userId 模式不能退回用户名，否则改名或同名重建可能关联错误的 ERP 身份。 */
+    private static String resolveSubject(OAuth2Authentication authentication, ClientDetails client) {
+        if (authentication.getPrincipal() instanceof SignPrincipal principal && principal.getUserInfo() != null) {
+            if ("userId".equalsIgnoreCase(client.getSubject()) && StringUtils.isBlank(principal.getUserInfo().getId())) {
+                throw new InvalidGrantException("Stable user identity is unavailable");
+            }
+            return AbstractAuthorizeAdapter.getValueByUserAttr(principal.getUserInfo(), client.getSubject());
+        }
+        if (StringUtils.isNotBlank(client.getSubject()) && !"username".equalsIgnoreCase(client.getSubject())) {
+            throw new InvalidGrantException("Configured subject is unavailable");
+        }
+        return authentication.getName();
     }
 
 }

@@ -99,9 +99,7 @@ public final class SqlServerErpRepository {
                     + "WITH (UPDLOCK,HOLDLOCK) WHERE source_id=? AND source_row_id=?", String.class,
                     sourceId, expected.rowId());
             if (!existing.isEmpty()) {
-                if (!existing.getFirst().equalsIgnoreCase(operationId)) {
-                    throw new ErpAuthenticationException("IDENTITY_CONFLICT");
-                }
+                checkMapping(expected.rowId(), sourceId, accountId, userId, expected.username(), operationId);
                 return;
             }
             if (!Objects.equals(expected.passwordHash(), current.passwordHash())
@@ -113,6 +111,23 @@ public final class SqlServerErpRepository {
                     + "VALUES (?,?,CONVERT(uniqueidentifier,?),?,?,CONVERT(uniqueidentifier,?),'COMPLETE')",
                     sourceId, expected.rowId(), accountId, userId, current.username(), operationId);
         });
+    }
+
+    /**
+     * 校验两库稳定身份的完整对应关系；迁移登记丢失或被替换时拒绝认证。
+     * @param rowId 永久来源行标识。
+     * @param sourceId 已配置的来源环境。
+     * @param accountId 永久身份 GUID。
+     * @param userId MaxKey 用户 ID。
+     * @param username 规范用户名。
+     * @param operationId 首次迁移操作号。
+     */
+    public void checkMapping(long rowId, String sourceId, String accountId, String userId, String username, String operationId) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM dbo.voion_maxkey_migration "
+                + "WHERE source_id=? AND source_row_id=? AND account_id=CONVERT(uniqueidentifier,?) "
+                + "AND maxkey_user_id=? AND user_name=? AND operation_id=CONVERT(uniqueidentifier,?) AND migration_state='COMPLETE'",
+                Integer.class, sourceId, rowId, accountId, userId, username, operationId);
+        if (count == null || count != 1) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
     }
 
     /** 只拼接类内固定条件，所有输入通过 JDBC 参数传递。 */

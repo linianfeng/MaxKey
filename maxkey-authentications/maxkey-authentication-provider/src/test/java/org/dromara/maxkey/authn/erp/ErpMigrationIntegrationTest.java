@@ -85,6 +85,155 @@ class ErpMigrationIntegrationTest {
         assertEquals(0, mysql.queryForObject("SELECT COUNT(*) FROM mxk_group_member WHERE memberid=?", Integer.class, id));
     }
 
+    /** ERP 内部动作首次验证即完成迁移，重复使用操作号不会生成第二个身份。 */
+    @Test
+    void authenticateOrMigrateIsIdempotentAcrossFirstLoginRetry() {
+        String operation = UUID.randomUUID().toString();
+        var first = migration.authenticateOrMigrate(NAME, PASSWORD, operation);
+        var retry = migration.authenticateOrMigrate(NAME, PASSWORD, operation);
+        assertEquals("SUCCESS", first.code());
+        assertEquals(NAME, first.username());
+        assertEquals(first.userId(), retry.userId());
+        assertEquals(1, mysql.queryForObject("SELECT COUNT(*) FROM mxk_voion_migration WHERE source_id=? AND source_row_id=?",
+                Integer.class, settings.sourceId(), ROW));
+        assertEquals(1, erp.queryForObject("SELECT COUNT(*) FROM dbo.voion_maxkey_migration WHERE source_id=? AND source_row_id=?",
+                Integer.class, settings.sourceId(), ROW));
+    }
+
+    /** 未知 ERP 账号和错误密码都明确拒绝，调用方不得回退旧认证域。 */
+    @Test
+    void authenticateOrMigrateSeparatesUnmanagedFromAuthenticationFailure() {
+        assertCode("ACCOUNT_NOT_FOUND", () -> migration.authenticateOrMigrate("UNKNOWN_USER", PASSWORD,
+                UUID.randomUUID().toString()));
+        assertCode("INVALID_CREDENTIALS", () -> migration.authenticateOrMigrate(NAME, "incorrect",
+                UUID.randomUUID().toString()));
+        assertEquals(0, erp.queryForObject("SELECT COUNT(*) FROM dbo.voion_maxkey_migration WHERE source_row_id=?",
+                Integer.class, ROW));
+    }
+
+    /** 任一稳定映射字段被替换时，密码验证与 OIDC 状态核对都必须失败。 */
+    @Test
+    void changedSourceRegistryCannotInheritIdentity() {
+        var identity = migration.authenticateOrMigrate(NAME, PASSWORD, UUID.randomUUID().toString());
+        erp.update("UPDATE dbo.voion_maxkey_migration SET account_id=NEWID() WHERE source_row_id=?", ROW);
+        assertCode("IDENTITY_CONFLICT", () -> migration.verify(NAME, PASSWORD));
+        assertCode("IDENTITY_CONFLICT", () -> migration.checkIdentity(identity.userId()));
+    }
+
+    /** 解锁动作具有独立授权语义，重复操作不能再次清除后续新产生的锁。 */
+    @Test
+    void unlockIsIdempotentAndDoesNotOverrideSourceDisablement() {
+        var identity = migration.authenticateOrMigrate(NAME, PASSWORD, UUID.randomUUID().toString());
+        mysql.update("UPDATE mxk_userinfo SET islocked=2 WHERE id=?", identity.userId());
+        assertCode("ACCOUNT_LOCKED", () -> migration.verify(NAME, PASSWORD));
+        String operation = UUID.randomUUID().toString();
+        assertEquals("SUCCESS", migration.unlock(NAME, operation).code());
+        assertEquals("SUCCESS", migration.verify(NAME, PASSWORD).code());
+        mysql.update("UPDATE mxk_userinfo SET islocked=2 WHERE id=?", identity.userId());
+        assertEquals("SUCCESS", migration.unlock(NAME, operation).code());
+        assertCode("ACCOUNT_LOCKED", () -> migration.verify(NAME, PASSWORD));
+        migration.unlock(NAME, UUID.randomUUID().toString());
+        erp.update("UPDATE dbo.pass_hd SET valid='N' WHERE autokey=?", ROW);
+        assertCode("ACCOUNT_INACTIVE", () -> migration.checkIdentity(identity.userId()));
+    }
+
+    /** 使用实际 .NET Framework 客户端发 HTTP 请求，验证 JSON、HMAC 和数据库迁移契约。 */
+    @Test
+    @EnabledIfEnvironmentVariable(named="VOION_DOTNET_TEST_EXE", matches=".+")
+    void dotNetClientUsesRealSignedBridge() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var controller = new ErpBridgeController(migration, settings, mysql, true);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        server.createContext("/sign/internal/voion/credentials", exchange -> {
+            try (exchange) {
+                var request = new MockHttpServletRequest();
+                exchange.getRequestHeaders().forEach((key, values) -> request.addHeader(key, values.getFirst()));
+                String body = new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                var response = controller.credentials(body, request);
+                byte[] bytes = json.writeValueAsBytes(response.getBody());
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(response.getStatusCode().value(), bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        server.start();
+        Process process = null;
+        try {
+            var builder = new ProcessBuilder(System.getenv("VOION_DOTNET_TEST_EXE"), "--bridge").redirectErrorStream(true);
+            builder.environment().put("VOION_TEST_BRIDGE_ENDPOINT", "http://127.0.0.1:" + server.getAddress().getPort()
+                    + "/sign/internal/voion/credentials");
+            builder.environment().put("VOION_TEST_BRIDGE_SECRET", settings.bridgeSecret());
+            builder.environment().put("VOION_TEST_RESET_SECRET", settings.resetSecret());
+            process = builder.start();
+            assertTrue(process.waitFor(90, TimeUnit.SECONDS), "Cross-language client timeout");
+            String report = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(0, process.exitValue(), report);
+        } finally {
+            if (process != null && process.isAlive()) process.destroyForcibly();
+            server.stop(0);
+        }
+    }
+
+    /** VERIFY 对仅建立身份的账号不得隐式开户或迁移密码。 */
+    @Test
+    void verifyNeverCompletesPendingMigration() {
+        migration.authenticateFederated("1", NAME);
+        assertCode("MIGRATION_PENDING", () -> migration.verify(NAME, PASSWORD));
+        assertEquals("NOT_MANAGED", migration.version(NAME).code());
+        assertEquals("SUCCESS", migration.authenticateOrMigrate(NAME, PASSWORD, UUID.randomUUID().toString()).code());
+    }
+
+    /** 旧认证成功操作在改密后不能作为新的登录证明。 */
+    @Test
+    void retryOfOldLoginRechecksCurrentPasswordAndSourceStatus() {
+        String operation = UUID.randomUUID().toString();
+        var first = migration.authenticateOrMigrate("TEST_EMP", PASSWORD, operation);
+        assertEquals(NAME, first.username());
+        migration.change(NAME, PASSWORD, NEXT, false, UUID.randomUUID().toString(), 1, true);
+        assertCode("INVALID_CREDENTIALS", () -> migration.authenticateOrMigrate(NAME, PASSWORD, operation));
+        assertEquals("SUCCESS", migration.authenticateOrMigrate(NAME, NEXT, UUID.randomUUID().toString()).code());
+        erp.update("UPDATE dbo.pass_hd SET valid='N' WHERE autokey=?", ROW);
+        assertCode("ACCOUNT_INACTIVE", () -> migration.authenticateOrMigrate(NAME, NEXT, UUID.randomUUID().toString()));
+    }
+
+    /** 使用内部动作并发迁移时，操作记录和两库身份收敛。 */
+    @Test
+    void concurrentBridgeLoginsHaveOneIdentity() throws Exception {
+        try (var executor = Executors.newFixedThreadPool(4)) {
+            var futures = new ArrayList<java.util.concurrent.Future<String>>();
+            for (int i=0;i<4;i++) futures.add(executor.submit(() ->
+                    migration.authenticateOrMigrate(NAME, PASSWORD, UUID.randomUUID().toString()).userId()));
+            Set<String> ids = new java.util.HashSet<>();
+            for (var future : futures) ids.add(future.get(30, TimeUnit.SECONDS));
+            assertEquals(1, ids.size());
+        }
+    }
+
+    /** 经过签名的桥接动作仍要求正确来源、操作号和白名单。 */
+    @Test
+    void bridgeMigrationChecksSourceAndRejectsReplay() {
+        ErpBridgeController controller = new ErpBridgeController(migration, settings, mysql, true);
+        String body = "{\"action\":\"AUTHENTICATE_OR_MIGRATE\",\"sourceId\":\"" + settings.sourceId()
+                + "\",\"username\":\"" + NAME + "\",\"password\":\"" + PASSWORD
+                + "\",\"operationId\":\"" + UUID.randomUUID() + "\"}";
+        var request = signedRequest(body);
+        assertEquals("SUCCESS", controller.credentials(body, request).getBody().code());
+        assertEquals(401, controller.credentials(body, request).getStatusCode().value());
+        String wrongSource = body.replace(settings.sourceId(), "another-source");
+        assertEquals("INVALID_REQUEST", controller.credentials(wrongSource, signedRequest(wrongSource)).getBody().code());
+    }
+
+    /** 从固定合成内容生成内部服务请求；每次请求使用新的 nonce。 */
+    private MockHttpServletRequest signedRequest(String body) {
+        var request = new MockHttpServletRequest();
+        String time = Long.toString(java.time.Instant.now().getEpochSecond());
+        String nonce = UUID.randomUUID().toString();
+        request.addHeader("X-Voion-Time", time);
+        request.addHeader("X-Voion-Nonce", nonce);
+        request.addHeader("X-Voion-Signature", ErpServiceSignature.sign(settings.bridgeSecret(), time + "\n" + nonce + "\n" + body));
+        return request;
+    }
+
     /** 同账号的并发首次登录必须收敛到同一永久身份。 */
     @Test
     void concurrentFirstLoginsHaveOneIdentity() throws Exception {

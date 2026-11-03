@@ -65,6 +65,7 @@ public class OauthAuthorizationServerEndpoint extends AbstractEndpoint {
         return configurationMetadata(instId,clientId,"PathVariable");
     }
     
+    /** 生成 OAuth 发现文档，响应类型使用独立集合以保持客户端授权缓存只读。 */
     public OauthServerConfiguration  configurationMetadata(String instId,String clientId,String param) {
         _logger.debug("instId {} , client_id {}" , instId ,clientId);
         
@@ -111,7 +112,8 @@ public class OauthAuthorizationServerEndpoint extends AbstractEndpoint {
             oauthConfig.setIntrospection_endpoint_auth_methods_supported(introspection_endpoint_auth_methods_supported);                                                  
                                                               
             oauthConfig.setIssuer(clientDetails.getIssuer());
-            Set<String> response_types_supported =clientDetails.getAuthorizedGrantTypes();
+            // response_type 与 grant_type 是不同的协议字段，不能改写客户端缓存中的授权方式。
+            Set<String> response_types_supported = new HashSet<>(clientDetails.getAuthorizedGrantTypes());
             if(response_types_supported.contains("authorization_code")) {
                 response_types_supported.add("code");
             }
