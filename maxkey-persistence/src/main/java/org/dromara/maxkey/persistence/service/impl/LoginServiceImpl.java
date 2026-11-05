@@ -52,6 +52,10 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class LoginServiceImpl  implements LoginService{
+    /** 延迟取得可选托管策略，避免持久层反向依赖认证 provider 实现或循环构造。 */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private org.springframework.beans.factory.ObjectProvider<org.dromara.maxkey.persistence.service.ManagedCredentialService> managedCredentials;
+
     private static final Logger _logger = LoggerFactory.getLogger(LoginServiceImpl.class);
 
     private static final String LOGIN_USERINFO_UPDATE_STATEMENT = "update mxk_userinfo set badpasswordcount = 0 , logincount = logincount + 1 , lastlogintime = ?  , lastloginip = ? , online = "
@@ -189,6 +193,16 @@ public class LoginServiceImpl  implements LoginService{
     
     @Override
     public void applyPasswordPolicy(UserInfo userInfo) {
+        var managed=managedCredentials==null?null:managedCredentials.getIfAvailable();
+        var state=managed==null?null:managed.passwordState(userInfo.getId());
+        if(state!=null) {
+            WebContext.getSession().setAttribute(WebConstants.CURRENT_USER_PASSWORD_SET_TYPE,
+                    !state.requiresChange()?ConstsPasswordSetType.PASSWORD_NORMAL
+                    : "EXPIRED".equals(state.state())?ConstsPasswordSetType.PASSWORD_EXPIRED:ConstsPasswordSetType.INITIAL_PASSWORD);
+            resetBadPasswordCount(userInfo);
+            return;
+        }
+
         CnfPasswordPolicy passwordPolicy = cnfPasswordPolicyService.getPasswordPolicy();
         
         DateTime currentdateTime = new DateTime();

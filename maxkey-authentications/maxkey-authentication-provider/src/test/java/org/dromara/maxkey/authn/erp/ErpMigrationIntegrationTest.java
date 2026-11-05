@@ -23,7 +23,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 @EnabledIfEnvironmentVariable(named="VOION_ERP_INTEGRATION", matches="true")
 class ErpMigrationIntegrationTest {
     private static final String NAME = "JIT_TEST_USER";
-    private static final long ROW = 9_000_000_001L;
+    private static final long ROW = 900_000_001L;
     private static final String PASSWORD = "SyntheticOld42!";
     private static final String NEXT = "SyntheticNew43!";
     private JdbcTemplate mysql;
@@ -34,6 +34,7 @@ class ErpMigrationIntegrationTest {
     /** 用同一服务实现连接隔离库，配置接入点只提供密码策略。 */
     @BeforeEach
     void setUp() {
+        DisposableErpFixtureGuard.requireEnvironment();
         DriverManagerDataSource primary = new DriverManagerDataSource(System.getenv("VOION_TEST_MYSQL_URL"), "root", "maxkey");
         DriverManagerDataSource source = new DriverManagerDataSource(
                 System.getenv().getOrDefault("VOION_TEST_SQL_URL",
@@ -62,6 +63,9 @@ class ErpMigrationIntegrationTest {
             mysql.update("DELETE FROM mxk_voion_password_history WHERE user_id=?", id);
             mysql.update("DELETE FROM mxk_userinfo WHERE id=?", id);
         }
+        mysql.update("DELETE FROM mxk_voion_password_event WHERE source_id='local-erp-tests'");
+        mysql.update("DELETE FROM mxk_voion_password_baseline WHERE source_id='local-erp-tests'");
+        erp.update("DELETE FROM dbo.voion_maxkey_source WHERE source_id='local-erp-tests'");
         mysql.update("DELETE FROM mxk_voion_migration WHERE source_id='local-erp-tests'");
         mysql.update("DELETE FROM mxk_userinfo WHERE username=?", NAME);
         mysql.update("DELETE FROM mxk_voion_attempt WHERE username=?", NAME);
@@ -479,6 +483,223 @@ class ErpMigrationIntegrationTest {
         assertEquals(401,controller.credentials(body,request).getStatusCode().value());
     }
 
+    /** V2 未知年龄必须改密，真正改密一次后普通验密和重试都不增加历史。 */
+    @Test void v2PasswordChangeIsAtomicAndIdempotent() {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        String id=migration.authenticate(NAME,PASSWORD).orElseThrow();
+        assertEquals("CHANGE_REQUIRED",migration.verifyWorkflow(NAME,PASSWORD).code());
+        assertNull(migration.workflowState(NAME).passwordState().passwordChangedAtUtc());
+        String op=UUID.randomUUID().toString();
+        var first=migration.changeWorkflow(NAME,PASSWORD,NEXT,"CHANGE",op,1);
+        assertEquals("SUCCESS",first.code());assertEquals(2,first.credentialVersion());
+        var json=new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().valueToTree(first);
+        assertTrue(json.path("passwordState").path("passwordChangedAtUtc").isTextual(),"跨语言协议强制使用 ISO UTC 字符串");
+        var retry=migration.changeWorkflow(NAME,PASSWORD,NEXT,"CHANGE",op,1);
+        assertEquals(2,retry.credentialVersion());
+        assertEquals(1,mysql.queryForObject("SELECT COUNT(*) FROM mxk_voion_password_event WHERE operation_id=?",Integer.class,op));
+        assertEquals(1,mysql.queryForObject("SELECT COUNT(*) FROM mxk_voion_password_history WHERE user_id=?",Integer.class,id));
+        var verified=migration.verifyWorkflow(NAME,NEXT);
+        assertEquals("SUCCESS",verified.code());
+        assertEquals(first.passwordState().passwordChangedAtUtc(),verified.passwordState().passwordChangedAtUtc());
+        assertCode("INVALID_CREDENTIALS",()->migration.verifyWorkflow(NAME,PASSWORD));
+        assertCode("OPERATION_CONFLICT",()->migration.changeWorkflow(NAME,PASSWORD,"DifferentNew44!","CHANGE",op,1));
+        assertEquals(2,migration.version(NAME).credentialVersion());
+        mysql.update("UPDATE mxk_voion_migration SET password_changed_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 91 DAY) WHERE user_id=?",id);
+        assertEquals("CHANGE_REQUIRED",migration.verifyWorkflow(NAME,NEXT).code());
+    }
+
+    /** V2 来源要求完整实例和账号匹配，签名正确也不能串库或绕回 V1。 */
+    @Test void v2RejectsWrongSourceAndLegacyProtocol() {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        String id=migration.authenticate(NAME,PASSWORD).orElseThrow();
+        var identity=migration.workflowState(NAME);
+        assertCode("IDENTITY_CONFLICT",()->migration.requireWorkflowIdentity(settings.sourceId(),UUID.randomUUID().toString(),ROW,identity.accountId(),id,NAME,true));
+        assertCode("IDENTITY_CONFLICT",()->migration.requireWorkflowIdentity(settings.sourceId(),identity.sourceInstanceId(),ROW+1,identity.accountId(),id,NAME,true));
+        migration.requireWorkflowIdentity(settings.sourceId(),identity.sourceInstanceId(),ROW,identity.accountId(),id,NAME,true);
+        var controller=new ErpBridgeController(migration,settings,mysql,true);
+        String body="{\"action\":\"VERIFY\",\"username\":\""+NAME+"\",\"password\":\""+PASSWORD+"\"}";
+        assertEquals("UPGRADE_REQUIRED",controller.credentials(body,signedRequest(body)).getBody().code());
+        var wrongSettings=new ErpMigrationSettings("wrong-source","1",java.util.Set.of(NAME),settings.bridgeSecret(),settings.resetSecret());
+        var wrong=new ErpMigrationService(mysql.getDataSource(),new SqlServerErpRepository(erp.getDataSource()),wrongSettings,new TestPolicy());
+        assertCode("IDENTITY_CONFLICT",()->wrong.workflowEnrolled());
+    }
+
+    /** 数据库拒绝事件插入时，密码、时间、历史、版本与操作一起回滚。 */
+    @Test void v2RollsBackPasswordWhenOutboxCannotCommit() {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        String id=migration.authenticate(NAME,PASSWORD).orElseThrow();
+        String op=UUID.randomUUID().toString();
+        mysql.execute("CREATE TRIGGER fixture_event_failure BEFORE INSERT ON mxk_voion_password_event FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='SYNTHETIC_FAILURE'");
+        try {
+            assertCode("SERVICE_UNAVAILABLE",()->migration.changeWorkflow(NAME,PASSWORD,NEXT,"CHANGE",op,1));
+            assertEquals(1,migration.workflowVersion(NAME).credentialVersion());
+            assertNull(migration.workflowState(NAME).passwordState().passwordChangedAtUtc());
+            assertEquals(0,mysql.queryForObject("SELECT COUNT(*) FROM mxk_voion_password_history WHERE user_id=?",Integer.class,id));
+            assertEquals("OPERATION_NOT_FOUND",migration.workflowOperation(NAME,op).code());
+            assertEquals("CHANGE_REQUIRED",migration.verifyWorkflow(NAME,PASSWORD).code());
+        } finally {mysql.execute("DROP TRIGGER fixture_event_failure");}
+        assertEquals(2,migration.changeWorkflow(NAME,PASSWORD,NEXT,"CHANGE",op,1).credentialVersion());
+    }
+
+    /** 同号并发只改变一次；不同请求不能共享同一幂等号。 */
+    @Test void v2ConcurrentMutationAndUtcReceipt() throws Exception {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        migration.authenticate(NAME,PASSWORD);
+        String op=UUID.randomUUID().toString();
+        var start=java.time.Instant.now();
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first=pool.submit(()->migration.changeWorkflow(NAME,PASSWORD,NEXT,"CHANGE",op,1));
+            var second=pool.submit(()->migration.changeWorkflow(NAME,PASSWORD,NEXT,"CHANGE",op,1));
+            assertEquals(2,first.get().credentialVersion());assertEquals(2,second.get().credentialVersion());
+        }
+        var at=migration.workflowOperation(NAME,op).passwordState().passwordChangedAtUtc();
+        assertTrue(!at.isBefore(start.minusSeconds(1)) && !at.isAfter(java.time.Instant.now().plusSeconds(1)),"密码时间必须是 UTC 当前时刻");
+        assertEquals(1,mysql.queryForObject("SELECT COUNT(*) FROM mxk_voion_password_event WHERE operation_id=?",Integer.class,op));
+        assertEquals(1,mysql.queryForObject("SELECT COUNT(*) FROM mxk_voion_operation WHERE operation_id=?",Integer.class,op));
+    }
+
+    /** 历史密码按来源行幂等导入，不用人员更新时间伪造密码年龄。 */
+    @Test void v2ImportsErpHistoryBaseline() {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        erp.execute("CREATE TABLE dbo.sys_password_history(id int PRIMARY KEY,user_name varchar(100),password_hash varchar(100),created_date datetime2)");
+        try {
+            erp.update("INSERT dbo.sys_password_history VALUES(77,?,?,GETDATE())",NAME,org.apache.commons.codec.digest.DigestUtils.md5Hex("SyntheticHistoric99!"));
+            String id=migration.authenticate(NAME,PASSWORD).orElseThrow();
+            assertEquals(1,mysql.queryForObject("SELECT COUNT(*) FROM mxk_voion_password_baseline WHERE user_id=?",Integer.class,id));
+            assertCode("PASSWORD_HISTORY",()->migration.changeWorkflow(NAME,PASSWORD,"SyntheticHistoric99!","CHANGE",UUID.randomUUID().toString(),1));
+            assertNull(migration.workflowState(NAME).passwordState().passwordChangedAtUtc());
+        } finally {erp.execute("DROP TABLE dbo.sys_password_history");}
+    }
+
+    /** 未知历史格式必须明确阻止迁移，不能悄悄丢掉密码复用限制。 */
+    @Test void v2RejectsUnsupportedHistoryBaseline() {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        erp.execute("CREATE TABLE dbo.sys_password_history(id int PRIMARY KEY,user_name varchar(100),password_hash varchar(100),created_date datetime2)");
+        try {
+            erp.update("INSERT dbo.sys_password_history VALUES(78,?,'UNSUPPORTED_FIXTURE_FORMAT',GETDATE())",NAME);
+            assertCode("PASSWORD_HISTORY_UNSUPPORTED",()->migration.authenticate(NAME,PASSWORD));
+            assertEquals("NOT_MANAGED",migration.version(NAME).code());
+        }finally{erp.execute("DROP TABLE dbo.sys_password_history");}
+    }
+
+    /** 密码证明不能代替已开启的第二因素；浏览器的策略读取仍保留。 */
+    @Test void v2RefusesUnsupportedSecondFactorBeforePasswordMutation() {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        String id=migration.authenticate(NAME,PASSWORD).orElseThrow();
+        mysql.update("UPDATE mxk_userinfo SET authntype=2 WHERE id=?",id);
+        assertCode("MFA_UNSUPPORTED",()->migration.verifyWorkflow(NAME,PASSWORD));
+        assertCode("MFA_UNSUPPORTED",()->migration.changeWorkflow(NAME,PASSWORD,NEXT,"CHANGE",UUID.randomUUID().toString(),1));
+        assertNotNull(migration.passwordState(id));
+        assertEquals(1,migration.workflowVersion(NAME).credentialVersion());
+        // 已完成 MFA 的浏览器仍可调用原生改密；禁止的只是密码一个因素的桥接入口。
+        var change=new org.dromara.maxkey.entity.ChangePassword();change.setUserId(id);change.setUsername(NAME);change.setOldPassword(PASSWORD);change.setPassword(NEXT);change.setConfirmPassword(NEXT);
+        assertTrue(migration.changePassword(change,true,true));
+        assertEquals("SUCCESS",migration.workflowState(NAME).code());
+        assertCode("MFA_UNSUPPORTED",()->migration.verifyWorkflow(NAME,NEXT));
+    }
+
+    /** 精确在首次证明和状态快照之间插入真实并发改密，旧密码不能取得新版本会话证明。 */
+    @Test void v2MigrationCannotAttachNewVersionToOldPasswordProof() throws Exception {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        var scheduledSource=new AfterAdvisoryUnlockDataSource(mysql.getDataSource(),()->migration.changeWorkflow(NAME,PASSWORD,NEXT,"CHANGE",UUID.randomUUID().toString(),1));
+        var scheduled=new ErpMigrationService(scheduledSource,new SqlServerErpRepository(erp.getDataSource()),settings,new TestPolicy());
+        var sourceId=new SqlServerErpRepository(erp.getDataSource()).sourceIdentity()[1];
+        String body=new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(new ErpBridgeController.BridgeRequest("AUTHENTICATE_OR_MIGRATE",settings.sourceId(),null,NAME,PASSWORD,null,UUID.randomUUID().toString(),0,2,sourceId,ROW,null,null));
+        var controller=new ErpBridgeController(scheduled,settings,mysql,true);
+        assertEquals("INVALID_CREDENTIALS",controller.credentials(body,signedRequest(body)).getBody().code());
+    }
+
+    /** 目标库准备事务失败时，来源保留托管意图；重新登录恢复同一永久身份。 */
+    @Test void v2PendingSourceSurvivesTargetFailure() {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        mysql.execute("CREATE TRIGGER fixture_prepare_failure BEFORE INSERT ON mxk_voion_migration FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='SYNTHETIC_PREPARE_FAILURE'");
+        try {
+            assertCode("SERVICE_UNAVAILABLE",()->migration.authenticateOrMigrate(NAME,PASSWORD,UUID.randomUUID().toString()));
+            assertEquals("PENDING",erp.queryForObject("SELECT migration_state FROM dbo.voion_maxkey_migration WHERE user_name=?",String.class,NAME));
+            assertThrows(org.springframework.dao.DataAccessException.class,()->erp.update("UPDATE dbo.pass_hd SET pwd='SYNTHETIC_LOCAL_OVERWRITE' WHERE user_name=?",NAME));
+        } finally {mysql.execute("DROP TRIGGER fixture_prepare_failure");}
+        String account=erp.queryForObject("SELECT CONVERT(varchar(36),account_id) FROM dbo.voion_maxkey_migration WHERE user_name=?",String.class,NAME);
+        assertEquals("SUCCESS",migration.authenticateOrMigrate(NAME,PASSWORD,UUID.randomUUID().toString()).code());
+        assertEquals(account.toLowerCase(),migration.workflowState(NAME).accountId().toLowerCase());
+    }
+
+    /** 所有原生写入口共享事件；重置保留强制修改原因，禁止仅凭旧回执登录。 */
+    @Test void v2NativeChangeResetAndForeignAck() {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        String id=migration.authenticate(NAME,PASSWORD).orElseThrow();
+        var change=new org.dromara.maxkey.entity.ChangePassword();change.setUserId(id);change.setUsername(NAME);change.setOldPassword(PASSWORD);change.setPassword(NEXT);change.setConfirmPassword(NEXT);
+        assertTrue(migration.changePassword(change,true,true));
+        assertEquals("SUCCESS",migration.verifyWorkflow(NAME,NEXT).code());
+        change.setPassword("SyntheticAdmin44!");assertTrue(migration.changePassword(change,false,true));
+        assertEquals("RESET_CHANGE_REQUIRED",migration.verifyWorkflow(NAME,"SyntheticAdmin44!").passwordState().state());
+        assertEquals(2,migration.passwordEvents().events().size());
+        assertCode("IDENTITY_CONFLICT",()->migration.acknowledgeEvents(java.util.List.of(UUID.randomUUID().toString())));
+    }
+
+    /** 请求字段含换行也不能使两个不同改密请求产生同一指纹。 */
+    @Test void v2PasswordFieldBoundariesCannotCollide() {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        erp.update("UPDATE dbo.pass_hd SET pwd=? WHERE user_name=?",new BCryptPasswordEncoder(4).encode("abc\nx"),NAME);
+        migration.authenticate(NAME,"abc\nx");String op=UUID.randomUUID().toString();
+        assertEquals("SUCCESS",migration.changeWorkflow(NAME,"abc\nx","SyntheticNext44!","CHANGE",op,1).code());
+        assertCode("OPERATION_CONFLICT",()->migration.changeWorkflow(NAME,"abc","x\nSyntheticNext44!","CHANGE",op,1));
+        assertCode("OPERATION_CONFLICT",()->migration.changeWorkflow(NAME,"abc\nx","SyntheticNext44!","RESET",op,1));
+    }
+
+    /** 独立 SQL 库不含任何迁移表，默认关闭不能破坏原账号认证路由。 */
+    @Test @EnabledIfEnvironmentVariable(named="VOION_DOTNET_TEST_EXE",matches=".+")
+    void dotNetUninstalledRegistryRemainsLegacy() throws Exception {
+        var builder=new ProcessBuilder(System.getenv("VOION_DOTNET_TEST_EXE"),"--legacy-registry").redirectErrorStream(true);
+        builder.environment().put("VOION_DISPOSABLE_SQL_CONNECTION",System.getenv("VOION_LEGACY_SQL_CONNECTION"));
+        var process=builder.start();assertTrue(process.waitFor(30,TimeUnit.SECONDS));
+        String report=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0,process.exitValue(),report);
+    }
+
+    /** 真实 .NET/WCF 编排调用签名 Java 桥并提交 SQL 业务会话。 */
+    @Test
+    @EnabledIfEnvironmentVariable(named="VOION_DOTNET_TEST_EXE", matches=".+")
+    void dotNetNativePasswordWorkflow() throws Exception {
+        erp.execute("EXEC dbo.voion_maxkey_enroll_source N'local-erp-tests'");
+        migration.authenticate(NAME,PASSWORD);
+        var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        var controller=new ErpBridgeController(migration,settings,mysql,true);
+        var json=new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        var dropChange=new java.util.concurrent.atomic.AtomicBoolean(true);
+        var dropAck=new java.util.concurrent.atomic.AtomicInteger(2);
+        var versionFourReads=new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/sign/internal/voion/credentials",exchange->{
+            try(exchange) {
+                var request=new MockHttpServletRequest();exchange.getRequestHeaders().forEach((k,v)->request.addHeader(k,v.getFirst()));
+                String body=new String(exchange.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+                String action=json.readTree(body).path("action").asText();
+                if("ACK_PASSWORD_EVENTS".equals(action) && dropAck.getAndDecrement()>0)return; // 本地已提交，远程尚未 ACK。
+                if ("PASSWORD_EVENTS".equals(action)
+                        && mysql.queryForObject("SELECT MAX(credential_version) FROM mxk_voion_password_event",Long.class)==4
+                        && versionFourReads.incrementAndGet()==2) {
+                    // 真实 outbox 中放入超过一批的坏身份事件，验证不会阻塞后续正常撤销。
+                    for(int i=0;i<101;i++)mysql.update("INSERT mxk_voion_password_event(event_id,operation_id,source_id,source_instance_id,source_row_id,account_id,user_id,username,credential_version,password_changed_at,password_time_origin,action_type,created_at) SELECT ?,?,source_id,source_instance_id,-1,account_id,user_id,username,credential_version,password_changed_at,password_time_origin,action_type,'2000-01-01' FROM mxk_voion_password_event WHERE credential_version=4 LIMIT 1",UUID.randomUUID().toString(),UUID.randomUUID().toString());
+                }
+                var result=controller.credentials(body,request);
+                if("CHANGE".equals(action) && result.getBody()!=null && "SUCCESS".equals(result.getBody().code()) && dropChange.compareAndSet(true,false))return; // 已改密后丢失响应。
+                byte[] content=json.writeValueAsBytes(result.getBody());
+                exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(result.getStatusCode().value(),content.length);exchange.getResponseBody().write(content);
+            }
+        });
+        server.start();Process process=null;
+        try {
+            var builder=new ProcessBuilder(System.getenv("VOION_DOTNET_TEST_EXE"),"--workflow").redirectErrorStream(true);
+            builder.environment().put("VOION_TEST_BRIDGE_ENDPOINT","http://127.0.0.1:"+server.getAddress().getPort()+"/sign/internal/voion/credentials");
+            builder.environment().put("VOION_TEST_BRIDGE_SECRET",settings.bridgeSecret());builder.environment().put("VOION_TEST_RESET_SECRET",settings.resetSecret());
+            process=builder.start();
+            final Process child=process;
+            var reportFuture=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return new String(child.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);}catch(java.io.IOException ex){throw new java.io.UncheckedIOException(ex);}});
+            assertTrue(process.waitFor(180,TimeUnit.SECONDS),"WCF workflow timeout");
+            String report=reportFuture.get(10,TimeUnit.SECONDS);
+            assertEquals(0,process.exitValue(),report);
+        } finally {if(process!=null && process.isAlive())process.destroyForcibly();server.stop(0);}
+    }
+
     /** 断言结构化结果，避免异常消息变更导致脆弱测试。 */
     private static void assertCode(String expected, org.junit.jupiter.api.function.Executable action) {
         assertEquals(expected,assertThrows(ErpAuthenticationException.class,action).getCode());
@@ -491,6 +712,8 @@ class ErpMigrationIntegrationTest {
             CnfPasswordPolicy result=new CnfPasswordPolicy();
             result.setAttempts(5);
             result.setDuration(30);
+            result.setExpiration(90);
+            result.setHistory(5);
             return result;
         }
         /** 提供确定性的外部策略配置，不替代密码历史验证。 */

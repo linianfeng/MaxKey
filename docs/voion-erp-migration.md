@@ -82,9 +82,8 @@ VoionCore 新增 `MaxKeyCredentialClient` 和 `MaxKeyCredentialRouter`。SSO 主
 | `MaxKeySourceId` | `local-erp-pilot` |
 | `MaxKeyBridgeSecret` | 与本地 MaxKey 普通服务密钥相同 |
 | `MaxKeyResetSecret` | 与本地 MaxKey 特权服务密钥相同 |
-| `connectionStrings/MaxKeyMigration` | 指向 `127.0.0.1,11433` 的 `ERPDATANEW_LOCAL` 连接串 |
 
-只有明确启用后才读取迁移登记。登记存在但未完成、登记读取失败、MaxKey 验证失败或超时均不进入旧密码验证。数据库连接串和密钥不能提交到 ERP 源码。
+ERP 侧通过现有 ORM 默认主库读取迁移登记，无需额外的 `MaxKeyMigration` 连接串或预期数据库名。本地联调应先把测试宿主现有的 ORM 默认数据源指向隔离库；MaxKey 服务自己的来源数据库连接配置仍单独保留。只有明确启用后才读取迁移登记。登记存在但未完成、登记读取失败、MaxKey 验证失败或超时均不进入旧密码验证。数据库连接串和密钥不能提交到 ERP 源码。
 
 普通改密、Token 改密和管理员重置分别保留其原入口的凭据证明或权限检查，再调用统一凭据服务。已迁移账号不执行 ERP 密码写入及 CAP 分发。迟到的旧 CAP 密码事件也会跳过托管账号。
 

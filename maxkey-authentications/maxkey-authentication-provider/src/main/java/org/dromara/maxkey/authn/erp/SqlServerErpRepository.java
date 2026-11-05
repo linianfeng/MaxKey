@@ -12,6 +12,20 @@ public final class SqlServerErpRepository {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
 
+    /** V2 来源库登记；缺少登记表示旧来源，不能冒用其他数据库的同名账号。 */
+    public String[] sourceIdentity() {
+        Integer exists=jdbc.queryForObject("SELECT CASE WHEN OBJECT_ID('dbo.voion_maxkey_source','U') IS NULL THEN 0 ELSE 1 END",Integer.class);
+        // V2 迁移列可见而来源表不可见时属于权限/结构故障，不能误当未登记而走 V1。
+        if(exists==null || exists==0) {
+            Integer versioned=jdbc.queryForObject("SELECT CASE WHEN COL_LENGTH('dbo.voion_maxkey_migration','credential_version') IS NULL THEN 0 ELSE 1 END",Integer.class);
+            if(versioned==null || versioned==0)return null;
+        }
+        var rows=jdbc.queryForList("SELECT source_id,CONVERT(varchar(36),source_instance_id) instance_id FROM dbo.voion_maxkey_source WHERE singleton=1");
+        if(rows.isEmpty()) return null;
+        if(rows.size()!=1) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        return new String[]{(String)rows.getFirst().get("source_id"),(String)rows.getFirst().get("instance_id")};
+    }
+
     /**
      * 创建默认仅允许本地隔离数据库的 SQL Server 访问能力。
      * @param dataSource 本地隔离 SQL Server 数据源。
@@ -80,6 +94,30 @@ public final class SqlServerErpRepository {
         if (locks != null && locks > 0) throw new ErpAuthenticationException("ACCOUNT_LOCKED");
     }
 
+    /** 在目标库写入前保存来源的永久托管意图，目标故障或关闭新迁移也不能恢复本地认证。 */
+    public void reserve(Account expected,String sourceId,String accountId,String userId,String operationId) {
+        transactions.executeWithoutResult(status->{
+            Account current=unique(jdbc.query(select("WITH(UPDLOCK,HOLDLOCK)")+" WHERE autokey=?",(rs,n)->read(rs),expected.rowId()));
+            checkActive(current);
+            if(!Objects.equals(current.passwordHash(),expected.passwordHash()) || !current.username().equals(expected.username()))throw new ErpAuthenticationException("VERSION_CONFLICT");
+            var existing=reservation(sourceId,expected.rowId());
+            if(existing!=null) {
+                if(!existing.accountId().equalsIgnoreCase(accountId) || !existing.userId().equals(userId) || !existing.operationId().equalsIgnoreCase(operationId))throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+                return;
+            }
+            jdbc.update("INSERT dbo.voion_maxkey_migration(source_id,source_row_id,account_id,maxkey_user_id,user_name,operation_id,migration_state) VALUES(?,?,CONVERT(uniqueidentifier,?),?,?,CONVERT(uniqueidentifier,?),'PENDING')",sourceId,expected.rowId(),accountId,userId,expected.username(),operationId);
+        });
+    }
+
+    /** 读取来源保留的稳定身份；恢复不会重新生成账号 GUID 或迁移操作号。 */
+    public Reservation reservation(String sourceId,long rowId) {
+        var rows=jdbc.query("SELECT CONVERT(varchar(36),account_id),maxkey_user_id,CONVERT(varchar(36),operation_id),migration_state FROM dbo.voion_maxkey_migration WHERE source_id=? AND source_row_id=?",(rs,n)->new Reservation(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4)),sourceId,rowId);
+        if(rows.size()>1)throw new ErpAuthenticationException("IDENTITY_CONFLICT");return rows.isEmpty()?null:rows.getFirst();
+    }
+
+    /** 来源待完成的永久身份，不包含密码、密码哈希或可恢复的用户凭据。 */
+    public record Reservation(String accountId,String userId,String operationId,String state) { }
+
     /**
      * 在短事务中再次核对来源凭据，并幂等提交 ERP 迁移标记。
      * @param expected 认证时的来源快照。
@@ -99,6 +137,8 @@ public final class SqlServerErpRepository {
                     + "WITH (UPDLOCK,HOLDLOCK) WHERE source_id=? AND source_row_id=?", String.class,
                     sourceId, expected.rowId());
             if (!existing.isEmpty()) {
+                if(!Objects.equals(expected.passwordHash(),current.passwordHash()) || !expected.username().equals(current.username()))throw new ErpAuthenticationException("VERSION_CONFLICT");
+                jdbc.update("UPDATE dbo.voion_maxkey_migration SET migration_state='COMPLETE',completed_at=SYSUTCDATETIME() WHERE source_id=? AND source_row_id=? AND account_id=CONVERT(uniqueidentifier,?) AND maxkey_user_id=? AND operation_id=CONVERT(uniqueidentifier,?) AND migration_state='PENDING'",sourceId,expected.rowId(),accountId,userId,operationId);
                 checkMapping(expected.rowId(), sourceId, accountId, userId, expected.username(), operationId);
                 return;
             }
@@ -128,6 +168,20 @@ public final class SqlServerErpRepository {
                 + "AND maxkey_user_id=? AND user_name=? AND operation_id=CONVERT(uniqueidentifier,?) AND migration_state='COMPLETE'",
                 Integer.class, sourceId, rowId, accountId, userId, username, operationId);
         if (count == null || count != 1) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+    }
+
+    /** 按来源历史行的永久主键读取基线，时间字段不被当作已核实的改密时间。 */
+    public List<PasswordBaseline> passwordBaseline(String username,int limit) {
+        if(limit<=0) return List.of();
+        Integer exists=jdbc.queryForObject("SELECT CASE WHEN OBJECT_ID('dbo.sys_password_history','U') IS NULL THEN 0 ELSE 1 END",Integer.class);
+        if(exists==null || exists==0)return List.of();
+        return jdbc.query("SELECT TOP (?) id,password_hash FROM dbo.sys_password_history WHERE user_name=? ORDER BY id DESC",(rs,n)->new PasswordBaseline(rs.getLong(1),rs.getString(2)),Math.min(100,limit),username);
+    }
+
+    /** 不输出历史哈希的基线投影。 */
+    public record PasswordBaseline(long historyId,String hash) {
+        /** 日志只显示资料类别。 */
+        @Override public String toString(){return "PasswordBaseline[redacted]";}
     }
 
     /** 只拼接类内固定条件，所有输入通过 JDBC 参数传递。 */

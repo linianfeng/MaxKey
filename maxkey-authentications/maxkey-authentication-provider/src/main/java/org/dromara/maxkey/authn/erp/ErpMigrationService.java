@@ -1,6 +1,10 @@
 package org.dromara.maxkey.authn.erp;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import org.dromara.maxkey.entity.PasswordState;
+import org.dromara.maxkey.persistence.service.PasswordStateEvaluator;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -238,9 +242,8 @@ public final class ErpMigrationService implements ManagedCredentialService {
         String operationId = requestedOperationId == null || requestedOperationId.isBlank()
                 ? (mapping == null ? UUID.randomUUID().toString() : mapping.operationId()) : requestedOperationId;
         UUID.fromString(operationId);
-        if (mapping != null && !operationId.equalsIgnoreCase(mapping.operationId())) {
-            throw new ErpAuthenticationException("OPERATION_CONFLICT");
-        }
+        // 新的登录尝试可用当前来源密码继续已认领的迁移，但不改变原有永久身份及迁移操作号。
+        if(mapping!=null)operationId=mapping.operationId();
         boolean identityOnly = mapping != null && "IDENTITY_ONLY".equals(mapping.phase());
         if (identityOnly) checkFederatedUser(mapping);
         checkAttempts(account.username());
@@ -252,9 +255,14 @@ public final class ErpMigrationService implements ManagedCredentialService {
         if (mapping == null && existsNative(account.username())) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
         // BCrypt 只接受最多 72 个 UTF-8 字节，不能静默截断长历史密码后迁移。
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) throw new ErpAuthenticationException("PASSWORD_POLICY");
+        var baseline=workflowEnrolled()?source.passwordBaseline(account.username(),policy.getPasswordPolicy().getHistory()):java.util.List.<SqlServerErpRepository.PasswordBaseline>of();
+        for(var entry:baseline)if(!ErpPasswordVerifier.supports(entry.hash()))throw new ErpAuthenticationException("PASSWORD_HISTORY_UNSUPPORTED");
+        var reservation=workflowEnrolled()?source.reservation(settings.sourceId(),sourceRowId):null;
+        if(mapping==null && reservation!=null && !"PENDING".equals(reservation.state()))throw new ErpAuthenticationException("IDENTITY_CONFLICT");
         String hash = "{bcrypt}" + encoder.encode(password);
-        Mapping prepared = mapping == null ? new Mapping(sourceRowId, UUID.randomUUID().toString(),
-                UUID.randomUUID().toString(), account.username(), operationId, "PENDING_ERP", 1) : mapping;
+        Mapping prepared = mapping == null ? new Mapping(sourceRowId,reservation==null?UUID.randomUUID().toString():reservation.accountId(),
+                reservation==null?UUID.randomUUID().toString():reservation.userId(), account.username(),reservation==null?operationId:reservation.operationId(), "PENDING_ERP", 1) : mapping;
+        if(workflowEnrolled())source.reserve(account,settings.sourceId(),prepared.accountId(),prepared.userId(),prepared.operationId());
         transactions.executeWithoutResult(status -> {
             if (mapping == null) {
                 insertUser(account, prepared.userId(), hash, 0);
@@ -270,6 +278,7 @@ public final class ErpMigrationService implements ManagedCredentialService {
                 if (changed != 1) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
             }
         });
+
         try {
             jdbc.update("UPDATE mxk_voion_migration SET phase='PENDING_ERP' WHERE user_id=?", prepared.userId());
             source.complete(account, settings.sourceId(), prepared.accountId(), prepared.userId(), prepared.operationId());
@@ -277,6 +286,12 @@ public final class ErpMigrationService implements ManagedCredentialService {
                 jdbc.update("UPDATE mxk_voion_migration SET phase='COMPLETE',credential_version=1,completed_at=CURRENT_TIMESTAMP WHERE user_id=?",
                         prepared.userId());
                 jdbc.update("UPDATE mxk_userinfo SET status=1 WHERE id=?", prepared.userId());
+                if(workflowEnrolled()) {
+                    jdbc.update("UPDATE mxk_userinfo SET passwordlastsettime=NULL,passwordsettype=1 WHERE id=?",prepared.userId());
+                    // 只导入可验证的旧历史，按永久行号去重；人员更新时间不能推定为密码时间。
+                    for(var entry:baseline) jdbc.update("INSERT IGNORE INTO mxk_voion_password_baseline(source_id,source_history_id,user_id,password_hash) VALUES(?,?,?,?)",settings.sourceId(),entry.historyId(),prepared.userId(),entry.hash());
+                    jdbc.update("UPDATE mxk_voion_migration SET source_instance_id=? WHERE user_id=?",source.sourceIdentity()[1],prepared.userId());
+                }
             });
         } catch (RuntimeException ex) {
             // 保留原身份和操作号；失败态仍不可登录，重试必须重新验证当前 ERP 凭据。
@@ -324,7 +339,7 @@ public final class ErpMigrationService implements ManagedCredentialService {
             failedAttempt(mapping.username());
             throw new ErpAuthenticationException("INVALID_CREDENTIALS");
         }
-        if (((Number)user.get("passwordsettype")).intValue() != 0) throw new ErpAuthenticationException("CHANGE_REQUIRED");
+        if (!workflowEnrolled() && ((Number)user.get("passwordsettype")).intValue() != 0) throw new ErpAuthenticationException("CHANGE_REQUIRED");
         clearAttempts(mapping.username());
         return mapping.userId();
     }
@@ -375,11 +390,16 @@ public final class ErpMigrationService implements ManagedCredentialService {
      */
     public Result change(String username, String oldPassword, String newPassword, boolean reset,
             String operationId, long expectedVersion, boolean validatePolicy) {
+        return changeInternal(username,oldPassword,newPassword,reset,operationId,expectedVersion,validatePolicy,reset?"RESET":"CHANGE");
+    }
+
+    /** 所有托管改密共用的事务，动作不能仅折叠成 reset 布尔值。 */
+    private Result changeInternal(String username, String oldPassword, String newPassword, boolean reset,
+            String operationId, long expectedVersion, boolean validatePolicy, String actionType) {
         UUID.fromString(operationId);
         Mapping mapping = byName(username);
         if (mapping == null) throw new ErpAuthenticationException("NOT_MANAGED");
-        String requestDigest = ErpServiceSignature.sign(settings.bridgeSecret(), username + "\n" + reset + "\n"
-                + expectedVersion + "\n" + oldPassword + "\n" + newPassword);
+        String requestDigest = fingerprint(actionType,username,expectedVersion,oldPassword,newPassword);
         return withLock("source:" + mapping.rowId(), () -> {
             try {
                 return transactions.execute(status -> {
@@ -419,21 +439,33 @@ public final class ErpMigrationService implements ManagedCredentialService {
                     candidate.setUsername(username);
                     candidate.setPassword(newPassword);
                     if (validatePolicy && !policy.validator(candidate)) throw new ErpAuthenticationException("PASSWORD_POLICY");
+                    int history=workflowEnrolled()?Math.max(0,policy.getPasswordPolicy().getHistory()):5;
                     List<String> recent = jdbc.queryForList("SELECT password_hash FROM mxk_voion_password_history "
-                            + "WHERE user_id=? ORDER BY version DESC LIMIT 4", String.class, fresh.userId());
+                            + "WHERE user_id=? ORDER BY version DESC LIMIT ?", String.class, fresh.userId(), Math.max(0,history-1));
+                    int remaining=Math.max(0,history-recent.size()-1);
+                    if(workflowEnrolled() && remaining>0) recent.addAll(jdbc.queryForList("SELECT password_hash FROM mxk_voion_password_baseline WHERE user_id=? ORDER BY source_history_id DESC LIMIT ?",String.class,fresh.userId(),remaining));
                     recent.add(currentHash);
-                    if (recent.stream().anyMatch(hash -> encoder.matches(newPassword, withoutPrefix(hash)))) {
+                    if (recent.stream().anyMatch(hash -> ErpPasswordVerifier.matches(newPassword, hash!=null && hash.startsWith("{bcrypt}")?hash.substring(8):hash))) {
                         throw new ErpAuthenticationException("PASSWORD_HISTORY");
                     }
                     jdbc.update("INSERT INTO mxk_voion_password_history(user_id,version,password_hash) VALUES (?,?,?)",
                             fresh.userId(), fresh.version(), currentHash);
-                    jdbc.update("UPDATE mxk_userinfo SET password=?,decipherable='',passwordlastsettime=CURRENT_TIMESTAMP,"
-                            + "passwordsettype=0,badpasswordcount=0 WHERE id=?", "{bcrypt}" + encoder.encode(newPassword), fresh.userId());
+                    String changedAt=jdbc.queryForObject("SELECT DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%d %H:%i:%s.%f')",String.class);
+                    jdbc.update("UPDATE mxk_userinfo SET password=?,decipherable='',passwordlastsettime=?,"
+                            + "passwordsettype=?,badpasswordcount=0 WHERE id=?", "{bcrypt}" + encoder.encode(newPassword), changedAt,
+                            workflowEnrolled() && "RESET".equals(actionType)?1:0, fresh.userId());
                     long nextVersion = fresh.version() + 1;
                     jdbc.update("UPDATE mxk_voion_migration SET credential_version=? WHERE user_id=?", nextVersion, fresh.userId());
-                    jdbc.update("DELETE FROM mxk_voion_password_history WHERE user_id=? AND version<?", fresh.userId(), nextVersion-4);
+                    jdbc.update("DELETE FROM mxk_voion_password_history WHERE user_id=? AND version<?", fresh.userId(), nextVersion-Math.max(1,history));
                     jdbc.update("INSERT INTO mxk_voion_operation(operation_id,user_id,request_digest,result_code,credential_version) "
                             + "VALUES (?,?,?,'SUCCESS',?)", operationId, fresh.userId(), requestDigest, nextVersion);
+                    if(workflowEnrolled()) {
+                        String[] sourceIdentity=source.sourceIdentity();
+                        jdbc.update("UPDATE mxk_voion_migration SET password_changed_at=?,password_time_origin='MAXKEY_CHANGE',last_password_operation_id=?,source_instance_id=? WHERE user_id=?",changedAt,operationId,sourceIdentity[1],fresh.userId());
+                        jdbc.update("UPDATE mxk_voion_operation SET password_changed_at=?,action_type=? WHERE operation_id=?",changedAt,actionType,operationId);
+                        jdbc.update("INSERT INTO mxk_voion_password_event(event_id,operation_id,source_id,source_instance_id,source_row_id,account_id,user_id,username,credential_version,password_changed_at,password_time_origin,action_type) VALUES(?,?,?,?,?,?,?,?,?,?,'MAXKEY_CHANGE',?)",
+                            UUID.randomUUID().toString(),operationId,settings.sourceId(),sourceIdentity[1],fresh.rowId(),fresh.accountId(),fresh.userId(),fresh.username(),nextVersion,changedAt,actionType);
+                    }
                     clearAttempts(username);
                     return new Result("SUCCESS", fresh.userId(), nextVersion);
                 });
@@ -451,8 +483,8 @@ public final class ErpMigrationService implements ManagedCredentialService {
      * @return 操作结果，不存在时为 OPERATION_NOT_FOUND。
      */
     public Result operation(String operationId) {
-        List<Map<String,Object>> rows = jdbc.queryForList("SELECT result_code,user_id,credential_version "
-                + "FROM mxk_voion_operation WHERE operation_id=?", operationId);
+        List<Map<String,Object>> rows = jdbc.queryForList("SELECT o.result_code,o.user_id,o.credential_version "
+                + "FROM mxk_voion_operation o JOIN mxk_voion_migration m ON m.user_id=o.user_id WHERE o.operation_id=? AND m.source_id=? AND m.inst_id=?", operationId,settings.sourceId(),settings.instId());
         if (rows.isEmpty()) return new Result("OPERATION_NOT_FOUND", null, 0);
         Map<String,Object> row = rows.getFirst();
         return new Result((String)row.get("result_code"), (String)row.get("user_id"),
@@ -626,6 +658,140 @@ public final class ErpMigrationService implements ManagedCredentialService {
         catch (java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
     }
 
+    /** 浏览器的受限改密策略与 ERP 使用同一 UTC 元数据；旧来源继续原策略。 */
+    @Override public PasswordState passwordState(String userId) {
+        if(!workflowEnrolled()) return null;
+        Mapping mapping=mapping("user_id=? AND inst_id=?",userId,settings.instId());
+        return mapping==null || !"COMPLETE".equals(mapping.phase())?null:workflowState(mapping.username()).passwordState();
+    }
+
+    /** 当前数据库是否已显式绑定本来源；旧来源保留兼容，V2 来源禁止旧协议绕过。 */
+    public boolean workflowEnrolled() {
+        String[] id=source.sourceIdentity();
+        if(id!=null && !settings.sourceId().equals(id[0]))throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        return id!=null;
+    }
+
+    /** 在服务身份校验后绑定请求来源及完整永久身份，不能仅比较用户名。 */
+    public void requireWorkflowIdentity(String sourceId,String instance,Long rowId,String accountId,String userId,String username,boolean complete) {
+        String[] registered=source.sourceIdentity();
+        if(registered==null || !settings.sourceId().equals(sourceId) || !sourceId.equals(registered[0])
+                || instance==null || !registered[1].equalsIgnoreCase(instance)) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        if(username==null) {if(complete)throw new ErpAuthenticationException("INVALID_REQUEST");return;}
+        SqlServerErpRepository.Account candidate=source.find(username);
+        if(candidate==null || rowId==null || candidate.rowId()!=rowId) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        if(complete) {
+            Mapping mapping=bySource(rowId);
+            if(mapping==null || !mapping.accountId().equalsIgnoreCase(accountId==null?"":accountId)
+                    || !mapping.userId().equals(userId)) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+            checkSourceMapping(mapping);
+        }
+    }
+
+    /** 首次迁移后再次在同一身份锁内证明当前密码和版本，不能拼接另一次改密的状态。 */
+    public Result authenticateWorkflow(String username,String password,String operationId) {
+        requirePasswordOnlyBridgeAllowed(username);
+        Result migrated=authenticateOrMigrate(username,password,operationId);
+        return verifyWorkflow(migrated.username(),password);
+    }
+
+    /** 仅限制没有第二因素证明的 ERP 桥；不改变已认证浏览器的原生改密能力。 */
+    public void requirePasswordOnlyBridgeAllowed(String username) {
+        Mapping mapping=byName(username);
+        if(mapping!=null) {
+            Integer factor=jdbc.queryForObject("SELECT authntype FROM mxk_userinfo WHERE id=?",Integer.class,mapping.userId());
+            if(factor==null || factor!=0)throw new ErpAuthenticationException("MFA_UNSUPPORTED");
+        }
+    }
+
+    /** 已完成密码证明后返回结构化限制；该结果尚未包含 ERP 业务会话。 */
+    public Result verifyWorkflow(String username,String password) {
+        Mapping mapping=byName(username);
+        if(mapping==null || !"COMPLETE".equals(mapping.phase()))throw new ErpAuthenticationException("MIGRATION_PENDING");
+        // 密码证明与返回版本必须在同一身份锁内，防止旧密码证明被拼上并发改密后的新版本。
+        return withLock("source:"+mapping.rowId(),()->{requirePasswordOnlyBridgeAllowed(username);verifyCompleted(bySource(mapping.rowId()),password);requirePasswordOnlyBridgeAllowed(username);return workflowState(username);});
+    }
+
+    /** 当前状态查询仅供可信 ERP 服务显示和对账，不能作为用户登录证明。 */
+    public Result workflowState(String username) {
+        Mapping m=byName(username);
+        if(m==null || !"COMPLETE".equals(m.phase())) throw new ErpAuthenticationException("MIGRATION_PENDING");
+        checkSourceMapping(m);checkFederatedUser(m);source.checkActive(source.findById(m.rowId()));checkAttempts(m.username());
+        Map<String,Object> row=jdbc.queryForMap("SELECT DATE_FORMAT(m.password_changed_at,'%Y-%m-%dT%H:%i:%s.%fZ') password_changed_at,m.password_time_origin,m.last_password_operation_id,u.passwordsettype,o.action_type FROM mxk_voion_migration m JOIN mxk_userinfo u ON u.id=m.user_id LEFT JOIN mxk_voion_operation o ON o.operation_id=m.last_password_operation_id WHERE m.user_id=?",m.userId());
+        // 数据库直接格式化 UTC，避免驱动返回 LocalDateTime/Timestamp 及 JVM 时区差异。
+        String timestamp=(String)row.get("password_changed_at");
+        Instant changed=timestamp==null?null:Instant.parse(timestamp);
+        Instant now=Instant.parse(jdbc.queryForObject("SELECT DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%fZ')",String.class));
+        boolean known=changed!=null && !"UNKNOWN".equals(row.get("password_time_origin"));
+        PasswordState state=PasswordStateEvaluator.evaluate(policy.getPasswordPolicy().getExpiration(),changed,known,"RESET".equals(row.get("action_type")) && ((Number)row.get("passwordsettype")).intValue()!=0?2:((Number)row.get("passwordsettype")).intValue(),now);
+        String[] origin=source.sourceIdentity();
+        return new Result(state.requiresChange()?"CHANGE_REQUIRED":"SUCCESS",m.userId(),m.version(),m.username(),m.phase(),settings.sourceId(),origin[1],m.rowId(),m.accountId(),state,null,(String)row.get("last_password_operation_id"));
+    }
+
+    /** V2 普通改密仍验证旧密码；幂等历史结果必须由随后新密码验证重新授权登录。 */
+    public Result changeWorkflow(String username,String oldPassword,String newPassword,String action,String operation,long version) {
+        if(!"RESET".equals(action))requirePasswordOnlyBridgeAllowed(username);
+        Result result=changeInternal(username,oldPassword,newPassword,!"CHANGE".equals(action),operation,version,true,action);
+        return workflowOperation(username,operation).withCode(result.code());
+    }
+
+    /** 查询原操作的不可变回执；不读取当前密码，也不授予登录权限。 */
+    public Result workflowOperation(String username,String operation) {
+        Mapping mapping=byName(username);
+        var rows=jdbc.queryForList("SELECT credential_version,DATE_FORMAT(password_changed_at,'%Y-%m-%dT%H:%i:%s.%fZ') changed_at FROM mxk_voion_password_event WHERE operation_id=? AND source_id=? AND user_id=?",operation,settings.sourceId(),mapping.userId());
+        if(rows.isEmpty()) return new Result("OPERATION_NOT_FOUND",null,0);
+        var row=rows.getFirst();
+        var state=new PasswordState("NORMAL",Instant.parse((String)row.get("changed_at")),null,true);
+        return new Result("SUCCESS",mapping.userId(),((Number)row.get("credential_version")).longValue(),mapping.username(),mapping.phase(),settings.sourceId(),source.sourceIdentity()[1],mapping.rowId(),mapping.accountId(),state,null,operation);
+    }
+
+    /** 管理与并发控制专用身份版本，不构成当前用户的密码证明。 */
+    public Result workflowVersion(String username) {
+        Mapping mapping=byName(username);
+        if(mapping==null || !"COMPLETE".equals(mapping.phase()))return new Result("MIGRATION_PENDING",null,0);
+        checkSourceMapping(mapping);
+        return new Result("SUCCESS",mapping.userId(),mapping.version(),mapping.username(),mapping.phase(),settings.sourceId(),source.sourceIdentity()[1],mapping.rowId(),mapping.accountId(),null,null);
+    }
+
+    /** 返回权威密码周期元数据；没有密码证明与业务登录能力。 */
+    public Result workflowPolicy() {
+        var state=PasswordStateEvaluator.evaluate(policy.getPasswordPolicy().getExpiration(),null,false,0,Instant.now());
+        return new Result("POLICY",null,0,null,null,settings.sourceId(),source.sourceIdentity()[1],null,null,state,null);
+    }
+
+    /** 按来源返回自包含事件；重复投递由 ERP inbox 去重。 */
+    public Result passwordEvents() {
+        List<Map<String,Object>> events=jdbc.queryForList("SELECT event_id,operation_id,source_id,source_instance_id,source_row_id,account_id,user_id,username,credential_version,DATE_FORMAT(password_changed_at,'%Y-%m-%dT%H:%i:%s.%fZ') password_changed_at,password_time_origin,action_type FROM mxk_voion_password_event WHERE source_id=? AND source_instance_id=? AND acknowledged_at IS NULL ORDER BY created_at,event_id LIMIT 100",settings.sourceId(),source.sourceIdentity()[1]);
+        // 序列化为明确的 UTC 字符串，不能让浏览器或 JVM 默认时区解释 DATETIME。
+
+        return new Result("EVENTS",null,0,null,null,settings.sourceId(),source.sourceIdentity()[1],null,null,null,events);
+    }
+
+    /** 只确认本来源事件；ERP 必须在本地提交后调用。 */
+    public Result acknowledgeEvents(List<String> ids) {
+        if(ids==null || ids.size()>100) throw new ErpAuthenticationException("INVALID_REQUEST");
+        return transactions.execute(status->{
+            for(String id:ids) {
+                UUID.fromString(id);
+                Integer count=jdbc.queryForObject("SELECT COUNT(*) FROM mxk_voion_password_event WHERE source_id=? AND source_instance_id=? AND event_id=?",Integer.class,settings.sourceId(),source.sourceIdentity()[1],id);
+                if(count==null || count!=1)throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+                jdbc.update("UPDATE mxk_voion_password_event SET acknowledged_at=UTC_TIMESTAMP(3) WHERE source_id=? AND event_id=?",settings.sourceId(),id);
+            }
+            return new Result("ACKNOWLEDGED",null,0);
+        });
+    }
+
+    /** 使用长度编码绑定密码字段，避免换行或空值造成不同请求具有相同摘要。 */
+    private String fingerprint(String action,String username,long version,String oldPassword,String newPassword) {
+        try {
+            var bytes=new java.io.ByteArrayOutputStream();var out=new java.io.DataOutputStream(bytes);
+            for(String part:new String[]{"VOION_PASSWORD_CHANGE_V2",settings.sourceId(),workflowEnrolled()?source.sourceIdentity()[1]:null,byName(username).accountId(),byName(username).userId(),action,username,Long.toString(version),oldPassword,newPassword}) {
+                if(part==null) out.writeInt(-1);else {byte[] value=part.getBytes(StandardCharsets.UTF_8);out.writeInt(value.length);out.write(value);}
+            }
+            return ErpServiceSignature.sign(settings.bridgeSecret(),java.util.Base64.getEncoder().encodeToString(bytes.toByteArray()));
+        } catch(java.io.IOException ex) {throw new IllegalStateException(ex);}
+    }
+
     /** 迁移过程内部投影，不含密码资料。 */
     private record Mapping(long rowId, String accountId, String userId, String username, String operationId,
             String phase, long version) { }
@@ -644,8 +810,30 @@ public final class ErpMigrationService implements ManagedCredentialService {
      * @param credentialVersion 当前凭据版本。
      * @param username 规范用户名。
      * @param migrationState 当前迁移状态。
+     * @param sourceId 永久 ERP 来源标识。
+     * @param sourceInstanceId 来源数据库实例 GUID。
+     * @param sourceRowId ERP 永久人员来源行。
+     * @param accountId 永久账号 GUID。
+     * @param passwordState 当前密码策略状态或操作回执。
+     * @param events 本来源的元数据事件批次。
+     * @param passwordOperationId 该凭据版本对应的真实改密操作号，不是本次登录号。
      */
-    public record Result(String code, String userId, long credentialVersion, String username, String migrationState) {
+    public record Result(String code, String userId, long credentialVersion, String username, String migrationState,
+            String sourceId, String sourceInstanceId, Long sourceRowId, String accountId,
+            PasswordState passwordState, List<Map<String,Object>> events, String passwordOperationId) {
+        /** 保持非密码动作和旧调用兼容；缺少真实改密操作号不能形成 V2 正常登录证明。 */
+        public Result(String code,String userId,long version,String username,String migrationState,String sourceId,
+                String sourceInstanceId,Long sourceRowId,String accountId,PasswordState state,List<Map<String,Object>> events) {
+            this(code,userId,version,username,migrationState,sourceId,sourceInstanceId,sourceRowId,accountId,state,events,null);
+        }
+        /** 保留旧调用的源代码兼容，不把缺省字段当作 V2 身份。 */
+        public Result(String code,String userId,long version,String username,String migrationState) {
+            this(code,userId,version,username,migrationState,null,null,null,null,null,null);
+        }
+        /** 仅改变协议结果码，保持已核实身份/状态快照。 */
+        public Result withCode(String nextCode) {
+            return new Result(nextCode,userId,credentialVersion,username,migrationState,sourceId,sourceInstanceId,sourceRowId,accountId,passwordState,events,passwordOperationId);
+        }
         /** 构造已经完成验证的身份结果。 */
         public Result(String code, String userId, long credentialVersion, String username) {
             this(code, userId, credentialVersion, username, "SUCCESS".equals(code) ? "COMPLETE" : null);

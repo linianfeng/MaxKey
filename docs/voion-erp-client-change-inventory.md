@@ -6,7 +6,7 @@
 
 ERP 端已经存在 MaxKey 凭据桥接适配代码。它保留 ERP 的原登录请求、会话及业务权限体系，将已迁移用户的密码验证和密码修改转交 MaxKey。当前核对到 **22 个相关文件：16 个已跟踪文件的未提交修改、6 个未跟踪新增文件**。其中包含认证改造和为统一使用新核心程序集而做的构建兼容修订。
 
-这些源码仍有明确的本地试点限制：`MaxKeyCredentialClient` 构造函数只允许迁移登记数据库名为 `ERPDATANEW_LOCAL`。因此，不能据此认定 ERP 生产宿主已经完成发布或正式接入。见 [客户端数据库限制](D:/Lee/Project/Voion/VoionCore/Libraries/Voion.Core/Framework/SSO/MaxKeyCredentialClient.cs:37)。本次未访问生产、未构建或运行测试、未修改 ERP 仓库。
+这是当时的本地试点评审记录。后续 ERP 客户端已改为使用 ORM 默认主库，不再要求本地库名或单独配置迁移库；这仍不代表生产宿主已发布或完成验收。最新操作步骤见 VoionCore 的 `docs/maxkey-wcf-production-deployment.md`。
 
 ## 全部相关文件
 
@@ -82,7 +82,7 @@ ERP 端已经存在 MaxKey 凭据桥接适配代码。它保留 ERP 的原登录
 
 ## 配置、测试及发布状态
 
-模板提供 `MaxKeyMigrationEnabled`、`MaxKeyCredentialEndpoint`、`MaxKeySourceId`、`MaxKeyBridgeSecret`、`MaxKeyResetSecret` 以及 `connectionStrings/MaxKeyMigration`。模板中的开关为 `false`，其余凭据为占位符，不能作为现网开启的证据。见 [配置模板](D:/Lee/Project/Voion/VoionCore/docs/MaxKeyMigration.example.config:1)。
+模板提供 `MaxKeyMigrationEnabled`、`MaxKeyCredentialEndpoint`、`MaxKeySourceId`、`MaxKeyBridgeSecret` 和 `MaxKeyResetSecret`，不再提供专用数据库连接。模板中的开关为 `false`，其余凭据为占位符，不能作为现网开启的证据。见 [配置模板](D:/Lee/Project/Voion/VoionCore/docs/MaxKeyMigration.example.config:1)。
 
 现存测试程序直接调用实际 Java 凭据入口，覆盖唯一工号解析、静态登录路由、带签名验密、凭据版本、普通改密、相同操作重试、状态查询、旧密码拒绝、路由改密、管理重置、Token 改密及错误服务密钥拒绝。这里只核查测试源码；历史运行结果记录在 MaxKey 仓库 [本地验收记录](D:/Lee/Project/VoionNext/MaxKey/docs/voion-erp-verification.md:1)，本次未重跑。
 

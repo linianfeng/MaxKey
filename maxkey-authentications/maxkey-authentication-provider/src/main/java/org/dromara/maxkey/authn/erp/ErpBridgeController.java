@@ -70,6 +70,30 @@ public final class ErpBridgeController {
                     && !settings.sourceId().equals(input.sourceId())) {
                 return ResponseEntity.badRequest().body(new ErpMigrationService.Result("INVALID_REQUEST", null, 0));
             }
+            boolean workflow=input.protocolVersion()==2;
+            if(migration.workflowEnrolled() && !workflow) return ResponseEntity.ok(new ErpMigrationService.Result("UPGRADE_REQUIRED",null,0));
+            if(workflow) {
+                if(input.username()==null && !"PASSWORD_EVENTS".equals(input.action()) && !"ACK_PASSWORD_EVENTS".equals(input.action()) && !"PASSWORD_POLICY".equals(input.action()))throw new ErpAuthenticationException("INVALID_REQUEST");
+                boolean scopedOnly="PASSWORD_EVENTS".equals(input.action()) || "ACK_PASSWORD_EVENTS".equals(input.action()) || "PASSWORD_POLICY".equals(input.action());
+                migration.requireWorkflowIdentity(input.sourceId(),input.sourceInstanceId(),input.sourceRowId(),input.accountId(),input.userId(),scopedOnly?null:input.username(),
+                        !scopedOnly && !"AUTHENTICATE_OR_MIGRATE".equals(input.action()));
+                ErpMigrationService.Result v2=switch(input.action()) {
+                    case "VERIFY" -> migration.verifyWorkflow(input.username(),input.password());
+                    case "AUTHENTICATE_OR_MIGRATE" -> migration.authenticateWorkflow(input.username(),input.password(),input.operationId());
+                    case "PASSWORD_STATE" -> migration.workflowState(input.username());
+                    // 元数据不代表认证；ERP 只有私有的、已验证 OIDC 入口才能用此状态完成会话。
+                    case "CHECK_IDENTITY" -> migration.workflowState(input.username());
+                    case "VERSION" -> migration.workflowVersion(input.username());
+                    case "CHANGE","TOKEN_CHANGE","RESET" -> migration.changeWorkflow(input.username(),input.password(),input.newPassword(),input.action(),input.operationId(),input.credentialVersion());
+                    case "UNLOCK" -> migration.unlock(input.username(),input.operationId());
+                    case "STATUS" -> migration.workflowOperation(input.username(),input.operationId());
+                    case "PASSWORD_POLICY" -> migration.workflowPolicy();
+                    case "PASSWORD_EVENTS" -> migration.passwordEvents();
+                    case "ACK_PASSWORD_EVENTS" -> migration.acknowledgeEvents(input.eventIds());
+                    default -> new ErpMigrationService.Result("INVALID_REQUEST",null,0);
+                };
+                return ResponseEntity.ok(v2);
+            }
             ErpMigrationService.Result result = switch (input.action()) {
                 case "VERIFY" -> migration.verify(input.username(), input.password());
                 case "AUTHENTICATE_OR_MIGRATE" -> migration.authenticateOrMigrate(input.username(), input.password(), input.operationId());
@@ -107,9 +131,19 @@ public final class ErpBridgeController {
      * @param newPassword 新密码。
      * @param operationId 改密幂等标识。
      * @param credentialVersion 调用方观察到的版本。
+     * @param protocolVersion 已登记来源必须使用版本 2。
+     * @param sourceInstanceId ERP 来源实例 GUID。
+     * @param sourceRowId ERP 永久人员来源行。
+     * @param accountId 永久账号 GUID。
+     * @param eventIds 本来源待确认的事件号，不接受其他来源事件。
      */
     public record BridgeRequest(String action, String sourceId, String userId, String username, String password, String newPassword,
-            String operationId, long credentialVersion) {
+            String operationId, long credentialVersion, int protocolVersion, String sourceInstanceId,
+            Long sourceRowId, String accountId, java.util.List<String> eventIds) {
+        /** 兼容未登记 V2 来源的旧调用，不能用于已登记来源绕过策略。 */
+        public BridgeRequest(String action,String sourceId,String userId,String username,String password,String newPassword,String operationId,long credentialVersion) {
+            this(action,sourceId,userId,username,password,newPassword,operationId,credentialVersion,0,null,null,null,null);
+        }
         /** 防止框架或调试输出泄漏请求中的密码。 */
         @Override public String toString() { return "BridgeRequest[credentials=redacted]"; }
     }

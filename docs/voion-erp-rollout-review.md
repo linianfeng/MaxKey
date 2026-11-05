@@ -2,6 +2,8 @@
 
 评审日期：2026-10-29。依据 `voion-sso` 当前代码、本地 SQL Server/MySQL 脚本，以及 VoionCore 中的兼容改造。
 
+> 后续修订：本文保留当时评审记录；ERP 侧不再使用文中所列的 `connectionStrings/MaxKeyMigration`，而是复用 ORM 默认主库。最新操作步骤见 VoionCore 的 `docs/maxkey-wcf-production-deployment.md`。
+
 当前已经验证的是：真实 ERP 凭据在本地副本上通过 MaxKey 普通登录，首次创建身份并完成两边登记；后续托管凭据由 MaxKey 验证。它还不是实际 ERP 的正式接入，也不等同于 ERP 已完成浏览器单点登录。
 
 ## 1. 已实现功能与验证范围
