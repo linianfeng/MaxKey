@@ -71,3 +71,7 @@ maxkey-web-frontend/maxkey-web-ng/dist
 /deployment/server/init/
 /deployment/server/releases/
 /deployment/server/web/
+
+# CodeGraph 与 Qoder 生成的本地索引、知识库仅保留在开发机。
+/.codegraph/
+/.qoder/

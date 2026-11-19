@@ -100,7 +100,6 @@ public class RedisTokenStore implements TokenStore {
 
     @Override
     public OAuth2Authentication readAuthentication(String token) {
-        _logger.trace("read Authentication by token " + token + " , token key " + AUTH + token);
         RedisConnection conn = getConnection();
         try {
             OAuth2Authentication auth = conn.getObject(AUTH + token);
@@ -132,9 +131,6 @@ public class RedisTokenStore implements TokenStore {
         String authToAccessKey = (AUTH_TO_ACCESS + authenticationKeyGenerator.extractKey(authentication));
         String approvalKey = (UNAME_TO_ACCESS + getApprovalKey(authentication));
         String clientId = (CLIENT_ID_TO_ACCESS + authentication.getOAuth2Request().getClientId());
-        _logger.trace("accessKey " + accessKey);
-        _logger.trace("authKey " + authKey);
-        _logger.trace("authToAccessKey " + authToAccessKey);
         _logger.trace("approvalKey " + approvalKey);
         _logger.trace("clientId " + clientId);
 
@@ -161,10 +157,8 @@ public class RedisTokenStore implements TokenStore {
                 String refresh = (token.getRefreshToken().getValue());
                 String auth = (token.getValue());
                 String refreshToAccessKey = (REFRESH_TO_ACCESS + token.getRefreshToken().getValue());
-                _logger.trace("refreshToAccessKey " + refreshToAccessKey);
                 conn.set(refreshToAccessKey, auth);
                 String accessToRefreshKey = (ACCESS_TO_REFRESH + token.getValue());
-                _logger.trace("accessToRefreshKey " + accessToRefreshKey);
                 conn.set(accessToRefreshKey, refresh);
                 if (refreshToken instanceof ExpiringOAuth2RefreshToken) {
                     ExpiringOAuth2RefreshToken expiringRefreshToken = (ExpiringOAuth2RefreshToken) refreshToken;

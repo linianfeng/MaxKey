@@ -199,6 +199,7 @@
 			"ims": "即時通訊",
 			"status": "狀態",
 			"status.active": "活動",
+			"status.uninitialized": "歷史狀態未初始化",
 			"status.lock": "鎖定",
 			"status.inactive": "不活動",
 			"status.forbidden": "禁用",

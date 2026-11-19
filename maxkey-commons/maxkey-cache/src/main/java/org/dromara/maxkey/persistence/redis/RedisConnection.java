@@ -121,6 +121,14 @@ public class RedisConnection {
         _logger.trace("expire key {} , {}" , key , seconds);
         conn.expire(key, seconds);
     }
+
+    /** 在 Redis 中原子消费对象，兼容尚未支持 GETDEL 的 Redis 版本。 */
+    public Object removeObject(String key) {
+        String value = (String) conn.eval(
+                "local value = redis.call('GET', KEYS[1]); redis.call('DEL', KEYS[1]); return value",
+                List.of(key), List.of());
+        return value == null ? null : ObjectTransformer.deserialize(value);
+    }
     
     public void delete(String key){
         _logger.trace("del key {}" , key);

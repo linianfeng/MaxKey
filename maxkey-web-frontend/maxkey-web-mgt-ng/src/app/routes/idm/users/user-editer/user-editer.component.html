@@ -193,6 +193,10 @@
             <nz-form-label [nzSm]="8" [nzXs]="24" nzRequired nzFor="status">{{ 'mxk.text.status' | i18n }} </nz-form-label>
             <nz-form-control [nzSm]="16" [nzMd]="16" [nzXs]="36" [nzXl]="48" nzErrorTip="The input is not valid status!">
               <nz-select [(ngModel)]="form.model.str_status" [ngModelOptions]="{ standalone: true }" name="status" id="status">
+                @if (form.model.status === 0) {
+                  <!-- 允许编辑旧账号的其他资料，同时避免把历史值选作新的账号状态。 -->
+                  <nz-option nzValue="0" [nzDisabled]="true" nzLabel="{{ 'mxk.users.status.uninitialized' | i18n }}" />
+                }
                 <nz-option nzValue="1" nzLabel="{{ 'mxk.users.status.active' | i18n }}" />
                 <nz-option nzValue="2" nzLabel="{{ 'mxk.users.status.inactive' | i18n }}" />
                 <nz-option nzValue="4" nzLabel="{{ 'mxk.users.status.forbidden' | i18n }}" />

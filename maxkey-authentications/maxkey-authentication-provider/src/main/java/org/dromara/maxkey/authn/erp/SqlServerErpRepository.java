@@ -64,12 +64,14 @@ public final class SqlServerErpRepository {
     }
 
     /**
-     * 为企业身份认证只查唯一登录名；工号、手机号和姓名不能作为自动绑定的回退条件。
+     * 为企业认证和目录对账按唯一登录名查身份，查询不读取 ERP 密码。
      * @param username 已由可信身份提供者验证的成员账号。
      * @return 唯一的 ERP 登录账号，不存在时返回 null。
      */
     public Account findByUsername(String username) {
-        return unique(query("user_name = ?", username));
+        return unique(jdbc.query("SELECT autokey,user_name,idno,name_desc,valid,delmark,custflag,companyid,"
+                + "NULL AS pwd,email,mobile,user_group FROM dbo.pass_hd WHERE user_name = ?",
+                (rs, n) -> read(rs), username));
     }
 
     /**

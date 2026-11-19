@@ -24,6 +24,7 @@ import * as CryptoJS from 'crypto-js';
 import { CookieService } from 'ngx-cookie-service';
 
 import { CONSTS } from '../shared/consts';
+import { Oauth2ApproveService } from './oauth2-approve.service';
 
 @Injectable({
   providedIn: 'root'
@@ -37,11 +38,12 @@ export class AuthnService {
   private readonly startupService = inject(StartupService);
   private readonly tokenService = inject<ITokenService>(DA_SERVICE_TOKEN);
   private readonly http = inject(_HttpClient);
+  private readonly approvals = inject(Oauth2ApproveService);
 
   setRedirectUri(redirect_uri: string) {
     this.redirect_uri = CryptoJS.enc.Base64url.parse(redirect_uri).toString(CryptoJS.enc.Utf8);
-    console.log(`redirect_uri ${this.redirect_uri}`);
-    localStorage.setItem(CONSTS.REDIRECT_URI, this.redirect_uri);
+    // 登录续接属于当前标签页，避免并行登录相互覆盖目标。
+    sessionStorage.setItem(CONSTS.REDIRECT_URI, this.redirect_uri);
   }
 
   get(authParam: any) {
@@ -160,7 +162,7 @@ export class AuthnService {
   }
 
   /** 登录成功后恢复目标页面；外部授权回调可能没有先前的路由引用。 */
-  navigate(authJwt: any) {
+  navigate(authJwt: any, resumeWecomApproval = false) {
     // 重新获取 StartupService 内容，我们始终认为应用信息一般都会受当前用户授权范围而影响
     this.startupService.load().subscribe(() => {
       let url = this.tokenService.referrer?.url || '/';
@@ -168,17 +170,44 @@ export class AuthnService {
         url = '/';
       }
 
-      if (localStorage.getItem(CONSTS.REDIRECT_URI) != null) {
-        this.redirect_uri = `${localStorage.getItem(CONSTS.REDIRECT_URI)}`;
-        localStorage.removeItem(CONSTS.REDIRECT_URI);
-      }
+      const redirect = sessionStorage.getItem(CONSTS.REDIRECT_URI) ?? this.redirect_uri;
+      sessionStorage.removeItem(CONSTS.REDIRECT_URI);
+      this.redirect_uri = '';
+      const navigateToTarget = () => {
+        if (redirect) {
+          location.assign(redirect);
+        } else {
+          this.router.navigateByUrl(url);
+        }
+      };
 
-      if (this.redirect_uri != '') {
-        console.log(`redirect_uri ${this.redirect_uri}`);
-        location.href = this.redirect_uri;
-      } else {
-        this.router.navigateByUrl(url);
+      const ticket = resumeWecomApproval ? this.approvalTicket(redirect || url) : null;
+      if (!ticket) {
+        navigateToTarget();
+        return;
       }
+      this.approvals.resume(ticket).subscribe({
+        next: res => {
+          if (res.code === 0 && typeof res.data === 'string') {
+            const target = URL.parse(res.data, location.origin);
+            if (target?.origin === location.origin && /\/(?:authz\/oauth\/v20|oauth2)\/authorize$/.test(target.pathname)) {
+              location.assign(target.href);
+              return;
+            }
+          }
+          // 旧事务无法续接时由确认页显示明确的失效提示。
+          navigateToTarget();
+        },
+        error: navigateToTarget
+      });
     });
+  }
+
+  /** 只把本站旧确认页作为企微重登后的续接入口。 */
+  private approvalTicket(target: string): string | null {
+    const url = URL.parse(target, location.origin);
+    if (url?.origin !== location.origin) return null;
+    const route = url.hash ? URL.parse(url.hash.slice(1), location.origin) : url;
+    return route?.pathname === '/authz/oauth2approve' ? route.searchParams.get('oauth_approval') : null;
   }
 }

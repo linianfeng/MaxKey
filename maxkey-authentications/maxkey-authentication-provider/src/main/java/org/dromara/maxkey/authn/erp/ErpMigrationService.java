@@ -12,8 +12,10 @@ import java.sql.ResultSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.dromara.maxkey.entity.ChangePassword;
@@ -86,50 +88,135 @@ public final class ErpMigrationService implements ManagedCredentialService {
      * @return 可供受信登录使用的稳定用户标识和规范用户名。
      */
     public FederatedIdentity authenticateFederated(String instId, String username) {
+        return withFederatedAccount(instId, username, account -> {
+            checkAttempts(account.username());
+            return ensureFederatedIdentity(account, null);
+        });
+    }
+
+    /**
+     * 使用可信目录成员建档或更新资料，不建立登录会话、绑定或凭据。
+     * @param instId 已校验的同步任务机构。
+     * @param username 已批准企业的成员 UserId。
+     * @param profile 同步白名单资料及历史目标用户 ID。
+     * @return 同一 ERP 来源的稳定身份。
+     */
+    public FederatedIdentity synchronizeDirectoryMember(String instId, String username, DirectoryProfile profile) {
+        Objects.requireNonNull(profile, "profile");
+        return withFederatedAccount(instId, username, account -> {
+            FederatedIdentity identity = ensureFederatedIdentity(account, profile.previousUserId());
+            String departmentId = optionalField(profile.departmentId(), 45);
+            String department = optionalField(profile.department(), 45);
+            boolean hasDepartment = departmentId != null && department != null;
+            // 工号以 ERP 为准，资料缺失时保留现值。登录状态、密码和授权归原身份管理。
+            // 部门 ID 和名称来自同一企微组织映射，缺一时保留整对旧值。
+            jdbc.update("UPDATE mxk_userinfo SET employeenumber=COALESCE(?,employeenumber),"
+                    + "displayname=COALESCE(?,displayname),jobtitle=COALESCE(?,jobtitle),"
+                    + "departmentid=COALESCE(?,departmentid),department=COALESCE(?,department) WHERE id=? AND instid=?",
+                    optionalField(account.employeeNumber(), 45), optionalField(profile.displayName(), 45),
+                    optionalField(profile.jobTitle(), 45), hasDepartment ? departmentId : null,
+                    hasDepartment ? department : null, identity.userId(), instId);
+            return identity;
+        });
+    }
+
+    /**
+     * 只读评估目录成员，供管理端对账使用。
+     * @param instId 已校验的同步任务机构。
+     * @param username 企业微信成员 UserId。
+     * @param previousUserId 当前同步记录引用的本地用户 ID。
+     * @return 建档或核对状态及已确认的托管用户 ID。
+     */
+    public DirectoryAssessment reconcileDirectoryMember(String instId, String username, String previousUserId) {
+        try {
+            var account = findFederatedAccount(instId, username);
+            Mapping mapping = resolveFederatedMapping(account);
+            checkDirectoryTarget(previousUserId, mapping);
+            return mapping == null ? new DirectoryAssessment("READY_TO_PROVISION", null)
+                    : new DirectoryAssessment("MANAGED", mapping.userId());
+        } catch (ErpAuthenticationException ex) {
+            if ("SERVICE_UNAVAILABLE".equals(ex.getCode())) throw ex;
+            return new DirectoryAssessment(ex.getCode(), null);
+        } catch (DataAccessException ex) {
+            throw new ErpAuthenticationException("SERVICE_UNAVAILABLE");
+        }
+    }
+
+    /** 在同一 ERP 来源锁下重读成员，并让建档和档案更新共用一个 MaxKey 事务。 */
+    private FederatedIdentity withFederatedAccount(String instId, String username,
+            Function<SqlServerErpRepository.Account, FederatedIdentity> action) {
+        try {
+            var candidate = findFederatedAccount(instId, username);
+            return withLock("source:" + candidate.rowId(), () -> {
+                var account = findFederatedAccount(instId, username);
+                if (candidate.rowId() != account.rowId()) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+                return transactions.execute(status -> action.apply(account));
+            });
+        } catch (DataAccessException ex) {
+            throw new ErpAuthenticationException("SERVICE_UNAVAILABLE");
+        }
+    }
+
+    /** 用成员 UserId 精确查询当前机构允许建档的内部 ERP 账号。 */
+    private SqlServerErpRepository.Account findFederatedAccount(String instId, String username) {
         if (!settings.instId().equals(instId) || username == null || username.isBlank()) {
             throw new ErpAuthenticationException("NOT_ALLOWED");
         }
-        try {
-            SqlServerErpRepository.Account candidate = source.findByUsername(username);
-            checkFederatedSource(candidate);
-            return withLock("source:" + candidate.rowId(), () -> {
-                // 获取同一来源行的锁后重新读取，拒绝授权期间改名、删除或同名重建的账号。
-                SqlServerErpRepository.Account account = source.findByUsername(username);
-                checkFederatedSource(account);
-                if (candidate.rowId() != account.rowId()) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
-                Mapping mapping = bySource(account.rowId());
-                Mapping named = byName(account.username());
-                if (named != null && (mapping == null || !named.userId().equals(mapping.userId()))) {
-                    throw new ErpAuthenticationException("IDENTITY_CONFLICT");
-                }
-                if (mapping == null) {
-                    if (existsNative(account.username())) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
-                    String userId = UUID.randomUUID().toString();
-                    transactions.executeWithoutResult(status -> {
-                        // 空哈希不提供本地密码登录能力；不能把企业认证误记成密码迁移完成。
-                        insertUser(account, userId, "", 1);
-                        jdbc.update("INSERT INTO mxk_voion_migration (source_id,source_row_id,account_id,user_id,username,"
-                                + "inst_id,operation_id,phase,credential_version) VALUES (?,?,?,?,?,?,?,'IDENTITY_ONLY',0)",
-                                settings.sourceId(), account.rowId(), UUID.randomUUID().toString(), userId,
-                                account.username(), settings.instId(), UUID.randomUUID().toString());
-                    });
-                    return new FederatedIdentity(userId, account.username());
-                }
-                if (!mapping.username().equalsIgnoreCase(account.username())) {
-                    throw new ErpAuthenticationException("IDENTITY_CONFLICT");
-                }
-                if (!"IDENTITY_ONLY".equals(mapping.phase()) && !"COMPLETE".equals(mapping.phase())) {
-                    throw new ErpAuthenticationException("MIGRATION_PENDING");
-                }
-                if ("COMPLETE".equals(mapping.phase())) checkSourceMapping(mapping);
-                checkFederatedUser(mapping);
-                return new FederatedIdentity(mapping.userId(), mapping.username());
-            });
-        } catch (ErpAuthenticationException ex) { throw ex; }
-        catch (DataAccessException ex) { throw new ErpAuthenticationException("SERVICE_UNAVAILABLE"); }
+        var account = source.findByUsername(username);
+        checkFederatedSource(account);
+        return account;
     }
 
-    /** 企业认证仅开放有效的内部 ERP 用户，并继续执行共享账号锁定策略。 */
+    /** 目录和登录共用建档逻辑，目录写入不会设置默认密码。 */
+    private FederatedIdentity ensureFederatedIdentity(SqlServerErpRepository.Account account, String previousUserId) {
+        Mapping mapping = resolveFederatedMapping(account);
+        checkDirectoryTarget(previousUserId, mapping);
+        if (mapping != null) return new FederatedIdentity(mapping.userId(), mapping.username());
+
+        String userId = UUID.randomUUID().toString();
+        insertUser(account, userId, "", 1);
+        jdbc.update("INSERT INTO mxk_voion_migration (source_id,source_row_id,account_id,user_id,username,"
+                + "inst_id,operation_id,phase,credential_version) VALUES (?,?,?,?,?,?,?,'IDENTITY_ONLY',0)",
+                settings.sourceId(), account.rowId(), UUID.randomUUID().toString(), userId,
+                account.username(), settings.instId(), UUID.randomUUID().toString());
+        return new FederatedIdentity(userId, account.username());
+    }
+
+    /** 核对稳定来源和本地映射，已有 ERP 登记时不得分配新 ID。 */
+    private Mapping resolveFederatedMapping(SqlServerErpRepository.Account account) {
+        Mapping mapping = bySource(account.rowId());
+        if (mapping == null || "IDENTITY_ONLY".equals(mapping.phase())) {
+            var registered = source.reservation(settings.sourceId(), account.rowId());
+            if (registered != null) {
+                throw new ErpAuthenticationException("PENDING".equals(registered.state())
+                        ? "MIGRATION_PENDING" : "IDENTITY_RECOVERY_REQUIRED");
+            }
+        }
+        Mapping named = byName(account.username());
+        if (named != null && (mapping == null || !named.userId().equals(mapping.userId()))) {
+            throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        }
+        if (mapping == null) {
+            if (existsNative(account.username())) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+            return null;
+        }
+        if (!mapping.username().equalsIgnoreCase(account.username())) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        if (!"IDENTITY_ONLY".equals(mapping.phase()) && !"COMPLETE".equals(mapping.phase())) {
+            throw new ErpAuthenticationException("MIGRATION_PENDING");
+        }
+        if ("COMPLETE".equals(mapping.phase())) checkSourceMapping(mapping);
+        checkFederatedUser(mapping, "IDENTITY_RECOVERY_REQUIRED");
+        return mapping;
+    }
+
+    /** 历史同步关系不能静默改指另一个用户，也不能触发重新分配 ID。 */
+    private void checkDirectoryTarget(String previousUserId, Mapping mapping) {
+        if (previousUserId != null && (mapping == null || !previousUserId.equals(mapping.userId()))) {
+            throw new ErpAuthenticationException("SYNC_TARGET_MISMATCH");
+        }
+    }
+
+    /** 目录及企业认证仅开放有效且在批准范围内的内部 ERP 用户。 */
     private void checkFederatedSource(SqlServerErpRepository.Account account) {
         source.checkActive(account);
         // 正式 ERP 的历史内部账号 custflag 大多为空；空值和 N 都表示内部，其他标记不自动放行。
@@ -137,14 +224,18 @@ public final class ErpMigrationService implements ManagedCredentialService {
         if ((!external.isEmpty() && !"N".equalsIgnoreCase(external)) || !settings.allowsUser(account.username())) {
             throw new ErpAuthenticationException("NOT_ALLOWED");
         }
-        checkAttempts(account.username());
     }
 
     /** 来源映射不能接管改名、跨机构或被停用、锁定的本地用户。 */
     private void checkFederatedUser(Mapping mapping) {
+        checkFederatedUser(mapping, "IDENTITY_CONFLICT");
+    }
+
+    /** 对缺失目标区分待恢复身份，保留已有调用方的错误契约。 */
+    private void checkFederatedUser(Mapping mapping, String missingUserCode) {
         List<Map<String,Object>> users = jdbc.queryForList("SELECT username,instid,createdby,status,islocked FROM mxk_userinfo WHERE id=?",
                 mapping.userId());
-        if (users.size() != 1) throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        if (users.size() != 1) throw new ErpAuthenticationException(missingUserCode);
         Map<String,Object> user = users.getFirst();
         if (!mapping.username().equalsIgnoreCase((String)user.get("username"))
                 || !settings.instId().equals(user.get("instid")) || !"VOION_ERP".equals(user.get("createdby"))) {
@@ -257,8 +348,11 @@ public final class ErpMigrationService implements ManagedCredentialService {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) throw new ErpAuthenticationException("PASSWORD_POLICY");
         var baseline=workflowEnrolled()?source.passwordBaseline(account.username(),policy.getPasswordPolicy().getHistory()):java.util.List.<SqlServerErpRepository.PasswordBaseline>of();
         for(var entry:baseline)if(!ErpPasswordVerifier.supports(entry.hash()))throw new ErpAuthenticationException("PASSWORD_HISTORY_UNSUPPORTED");
-        var reservation=workflowEnrolled()?source.reservation(settings.sourceId(),sourceRowId):null;
-        if(mapping==null && reservation!=null && !"PENDING".equals(reservation.state()))throw new ErpAuthenticationException("IDENTITY_CONFLICT");
+        // 旧版 ERP 也可能已有完成登记，本地丢失时密码入口同样不能重新建档。
+        var reservation = mapping == null ? source.reservation(settings.sourceId(), sourceRowId) : null;
+        if (reservation != null && !"PENDING".equals(reservation.state())) {
+            throw new ErpAuthenticationException("IDENTITY_RECOVERY_REQUIRED");
+        }
         String hash = "{bcrypt}" + encoder.encode(password);
         Mapping prepared = mapping == null ? new Mapping(sourceRowId,reservation==null?UUID.randomUUID().toString():reservation.accountId(),
                 reservation==null?UUID.randomUUID().toString():reservation.userId(), account.username(),reservation==null?operationId:reservation.operationId(), "PENDING_ERP", 1) : mapping;
@@ -302,15 +396,15 @@ public final class ErpMigrationService implements ManagedCredentialService {
         return prepared.userId();
     }
 
-    /** 以普通员工身份建立目标用户，不复制权限，不保存可恢复密码。 */
+    /** 建立 ERP 托管身份，部门由企微目录确认后写入，ERP 部门编码不参与建档。 */
     private void insertUser(SqlServerErpRepository.Account account, String userId, String hash, int status) {
         jdbc.update("INSERT INTO mxk_userinfo (id,username,password,decipherable,displayname,employeenumber,"
-                + "email,mobile,organization,department,usertype,userstate,instid,status,islocked,authntype,"
+                + "email,mobile,organization,departmentid,department,usertype,userstate,instid,status,islocked,authntype,"
                 + "logincount,badpasswordcount,passwordsettype,passwordlastsettime,createdby) "
-                + "VALUES (?,?,?,'',?,?,?,?,?,?,?,'RESIDENT',?,?,1,0,1,0,0,CURRENT_TIMESTAMP,'VOION_ERP')",
+                + "VALUES (?,?,?,'',?,?,?,?,?,NULL,NULL,?,'RESIDENT',?,?,1,0,1,0,0,CURRENT_TIMESTAMP,'VOION_ERP')",
                 userId, account.username(), hash, bounded(account.displayName(),45), bounded(account.employeeNumber(),45),
                 validEmail(account.email()), validMobile(account.mobile()), bounded(account.company(),45),
-                bounded(account.department(),45), "Y".equalsIgnoreCase(account.external()) ? "External" : "Employee",
+                "Y".equalsIgnoreCase(account.external()) ? "External" : "Employee",
                 settings.instId(), status);
     }
 
@@ -629,6 +723,11 @@ public final class ErpMigrationService implements ManagedCredentialService {
     }
 
     /** 对具有显式长度限制的展示字段裁剪，身份字段绝不截断。 */
+    /** 未提供的资料不参与覆盖，已提供值沿用现有字段长度限制。 */
+    private static String optionalField(String value, int length) {
+        return value == null || value.isBlank() ? null : bounded(value, length);
+    }
+
     private static String bounded(String value, int length) {
         return value == null ? null : value.substring(0, Math.min(value.length(), length));
     }
@@ -802,6 +901,24 @@ public final class ErpMigrationService implements ManagedCredentialService {
      * @param username ERP 规范登录名。
      */
     public record FederatedIdentity(String userId, String username) { }
+
+    /**
+     * 可信目录允许更新的员工资料。
+     * @param displayName 显示名称。
+     * @param jobTitle 职务。
+     * @param departmentId 已同步的 MaxKey 部门 ID。
+     * @param department 部门名称。
+     * @param previousUserId 已存在的历史同步目标，首次同步为空。
+     */
+    public record DirectoryProfile(String displayName, String jobTitle, String departmentId, String department,
+            String previousUserId) { }
+
+    /**
+     * 单个成员的只读身份核对结果。
+     * @param code 建档就绪、已托管或需要处理的原因。
+     * @param userId 已确认的托管用户 ID，无法确认时为空。
+     */
+    public record DirectoryAssessment(String code, String userId) { }
 
     /**
      * 内部认证协议结果。

@@ -155,7 +155,7 @@ export class SocialsProviderBindUserComponent implements OnInit {
   loginWithGroupAccount(): void {
     // 使用当前 HTML base 路径，兼容根路径部署及其他组织配置的自定义前端前缀。
     const frontendPath = new URL(document.baseURI, window.location.href).pathname.replace(/\/$/, '');
-    localStorage.setItem(CONSTS.REDIRECT_URI, `${window.location.origin}${frontendPath}/#/config/socialsassociate`);
+    sessionStorage.setItem(CONSTS.REDIRECT_URI, `${window.location.origin}${frontendPath}/#/config/socialsassociate`);
     this.modalRef.destroy({ refresh: false });
     this.router.navigateByUrl('/passport/login');
   }

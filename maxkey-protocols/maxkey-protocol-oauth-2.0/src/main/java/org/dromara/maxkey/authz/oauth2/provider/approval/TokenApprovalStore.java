@@ -96,12 +96,9 @@ public class TokenApprovalStore implements ApprovalStore {
         _logger.trace("userId " + userId+" , clientId " + clientId);
         Collection<Approval> result = new HashSet<Approval>();
         Collection<OAuth2AccessToken> tokens = store.findTokensByClientIdAndUserName(clientId, userId);
-        _logger.trace("tokens Collection " + tokens);
         for (OAuth2AccessToken token : tokens) {
-            _logger.trace("token " + token);
             if(token != null) {
                 OAuth2Authentication authentication = store.readAuthentication(token);
-                _logger.trace("authentication " + authentication);
                 if (authentication != null) {
                     Date expiresAt = token.getExpiration();
                     for (String scope : token.getScope()) {

@@ -82,11 +82,13 @@ class ErpMigrationIntegrationTest {
     /** 首次认证同时产生可登录的目标身份和明确的来源迁移标记。 */
     @Test
     void firstLoginMigratesWithoutGrantingAdministratorOrRecoverablePassword() {
+        erp.update("UPDATE dbo.pass_hd SET user_group='ERP_DEPT' WHERE autokey=?", ROW);
         String id = migration.authenticate(NAME, PASSWORD).orElseThrow();
         assertEquals("SUCCESS", migration.verify(NAME, PASSWORD).code());
         assertEquals("COMPLETE", erp.queryForObject("SELECT migration_state FROM dbo.voion_maxkey_migration WHERE source_row_id=?", String.class, ROW));
         assertEquals("", mysql.queryForObject("SELECT decipherable FROM mxk_userinfo WHERE id=?", String.class, id));
         assertEquals(0, mysql.queryForObject("SELECT COUNT(*) FROM mxk_group_member WHERE memberid=?", Integer.class, id));
+        assertDepartment(id, null, null);
     }
 
     /** ERP 内部动作首次验证即完成迁移，重复使用操作号不会生成第二个身份。 */
@@ -333,6 +335,7 @@ class ErpMigrationIntegrationTest {
     /** 企业认证首次只建立普通身份，不写 ERP 完成标记，也不提供本地密码。 */
     @Test
     void federatedLoginCreatesOnlyIdentityAndReusesIt() {
+        erp.update("UPDATE dbo.pass_hd SET user_group='ERP_DEPT' WHERE autokey=?", ROW);
         var first = migration.authenticateFederated("1", NAME);
         assertEquals(first, migration.authenticateFederated("1", NAME));
         assertEquals("IDENTITY_ONLY", mysql.queryForObject("SELECT phase FROM mxk_voion_migration WHERE user_id=?",
@@ -341,8 +344,39 @@ class ErpMigrationIntegrationTest {
         assertEquals("NOT_MANAGED", migration.version(NAME).code());
         assertEquals(0, erp.queryForObject("SELECT COUNT(*) FROM dbo.voion_maxkey_migration WHERE source_row_id=?", Integer.class, ROW));
         assertEquals(0, mysql.queryForObject("SELECT COUNT(*) FROM mxk_group_member WHERE memberid=?", Integer.class, first.userId()));
+        assertDepartment(first.userId(), null, null);
         // 企业认证不应使旧 ERP 的密码修改触发器提前阻断。
         assertEquals(1, erp.update("UPDATE dbo.pass_hd SET pwd=? WHERE autokey=?", new BCryptPasswordEncoder(4).encode(NEXT), ROW));
+    }
+
+    /** 企微以完整组织映射更新部门；ERP 首次迁移及后续登录保留已同步部门。 */
+    @Test
+    void directoryOwnsDepartmentAcrossErpLoginAndBinding() {
+        erp.update("UPDATE dbo.pass_hd SET user_group='ERP_DEPT' WHERE autokey=?", ROW);
+        var profile = new ErpMigrationService.DirectoryProfile(null, null, "local-org-a", "Directory A", null);
+        String id = migration.synchronizeDirectoryMember("1", NAME, profile).userId();
+        assertDepartment(id, "local-org-a", "Directory A");
+        migration.synchronizeDirectoryMember("1", NAME,
+                new ErpMigrationService.DirectoryProfile(null, null, "partial-org", " ", id));
+        migration.synchronizeDirectoryMember("1", NAME,
+                new ErpMigrationService.DirectoryProfile(null, null, null, "Partial Name", id));
+        assertDepartment(id, "local-org-a", "Directory A");
+
+        assertEquals(id, migration.authenticateFederated("1", NAME).userId());
+        assertEquals(id, migration.authenticate(NAME, PASSWORD).orElseThrow());
+        assertEquals(id, migration.authenticate(NAME, PASSWORD).orElseThrow());
+        assertDepartment(id, "local-org-a", "Directory A");
+        migration.synchronizeDirectoryMember("1", NAME,
+                new ErpMigrationService.DirectoryProfile(null, null, "local-org-b", "Directory B", id));
+        assertEquals(id, migration.authenticateFederated("1", NAME).userId());
+        assertDepartment(id, "local-org-b", "Directory B");
+    }
+
+    /** 核对同一个用户上的部门 ID 与部门名称。 */
+    private void assertDepartment(String userId, String id, String name) {
+        var row = mysql.queryForMap("SELECT departmentid,department FROM mxk_userinfo WHERE id=?", userId);
+        assertEquals(id, row.get("departmentid"));
+        assertEquals(name, row.get("department"));
     }
 
     /** 企业认证与首次密码认证并发时仍复用同一个用户，并且只在密码验证后写完成标记。 */

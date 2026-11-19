@@ -22,9 +22,13 @@ import org.dromara.maxkey.synchronizer.ISynchronizerService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
+import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Service;
 
 @Service
+// 每次任务持有独立企业、凭据和子同步器，避免并行任务交叉使用通讯录令牌。
+@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
 public class WorkweixinSynchronizerService  implements ISynchronizerService{
     static final  Logger _logger = LoggerFactory.getLogger(WorkweixinSynchronizerService.class);
     Synchronizers synchronizer;
@@ -34,6 +38,9 @@ public class WorkweixinSynchronizerService  implements ISynchronizerService{
     
     @Autowired
     WorkweixinOrganizationService workweixinOrganizationService;
+
+    @Autowired
+    WecomErpDirectoryService directory;
     
 
     WorkweixinAccessTokenService workweixinAccessTokenService = new WorkweixinAccessTokenService();
@@ -42,8 +49,11 @@ public class WorkweixinSynchronizerService  implements ISynchronizerService{
         super();
     }
 
+    /** 先核对任务范围，再按组织、成员顺序执行目录同步。 */
     @Override
     public void sync() throws Exception {
+        if (!"1".equals(synchronizer.getStatus())) throw new IllegalStateException("企业微信同步任务未启用");
+        directory.manages(synchronizer);
         _logger.info("Sync ...");
         workweixinAccessTokenService.setCorpid(synchronizer.getPrincipal());
         workweixinAccessTokenService.setCorpsecret(synchronizer.getCredentials());

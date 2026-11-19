@@ -32,7 +32,8 @@ public class WorkWeixinUsers {
     String thumb_avatar;
     String telephone;
     String alias;
-    int status;
+    // 使用可空类型区分 API 未返回状态和明确的状态码。
+    Integer status;
     int isleader;
     int enable;
     String address;
@@ -158,11 +159,13 @@ public class WorkWeixinUsers {
         this.alias = alias;
     }
 
-    public int getStatus() {
+    /** @return 企业微信成员状态，未返回时为空。 */
+    public Integer getStatus() {
         return status;
     }
 
-    public void setStatus(int status) {
+    /** @param status 企业微信成员状态，允许缺失。 */
+    public void setStatus(Integer status) {
         this.status = status;
     }
 

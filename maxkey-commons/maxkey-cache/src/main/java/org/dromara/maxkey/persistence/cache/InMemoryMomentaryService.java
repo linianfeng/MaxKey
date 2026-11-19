@@ -48,10 +48,7 @@ public class InMemoryMomentaryService implements MomentaryService{
     @Override
     public Object remove(String sessionId , String name) {
         String sessionKey = getSessionKey(sessionId , name);
-        Object value = momentaryStore.getIfPresent(sessionKey);    
-        momentaryStore.invalidate(sessionKey);
-         _logger.trace("key {}, value {}",sessionKey,value);
-        return value;
+        return momentaryStore.asMap().remove(sessionKey);
     }
 
     @Override

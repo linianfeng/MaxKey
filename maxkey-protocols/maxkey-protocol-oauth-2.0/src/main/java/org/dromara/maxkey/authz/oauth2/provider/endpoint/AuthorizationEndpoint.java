@@ -43,6 +43,7 @@ import org.dromara.maxkey.authz.oauth2.provider.OAuth2RequestValidator;
 import org.dromara.maxkey.authz.oauth2.provider.TokenRequest;
 import org.dromara.maxkey.authz.oauth2.provider.approval.DefaultUserApprovalHandler;
 import org.dromara.maxkey.authz.oauth2.provider.approval.UserApprovalHandler;
+import org.dromara.maxkey.authz.oauth2.provider.approval.endpoint.OAuth20ApprovalTransactions;
 import org.dromara.maxkey.authz.oauth2.provider.code.AuthorizationCodeServices;
 import org.dromara.maxkey.authz.oauth2.provider.implicit.ImplicitTokenRequest;
 import org.dromara.maxkey.authz.oauth2.provider.request.DefaultOAuth2RequestValidator;
@@ -54,6 +55,7 @@ import org.dromara.maxkey.web.WebConstants;
 import org.dromara.maxkey.web.WebContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -103,6 +105,9 @@ public class AuthorizationEndpoint extends AbstractEndpoint {
 
     private UserApprovalHandler userApprovalHandler = new DefaultUserApprovalHandler();
 
+    @Autowired
+    private OAuth20ApprovalTransactions approvalTransactions;
+
     private OAuth2RequestValidator oauth2RequestValidator = new DefaultOAuth2RequestValidator();
 
     private String userApprovalPage = "forward:" + OAuth2Constants.ENDPOINT.ENDPOINT_APPROVAL_CONFIRM;
@@ -116,7 +121,6 @@ public class AuthorizationEndpoint extends AbstractEndpoint {
             HttpServletResponse response,
             @PathVariable String id){
         ClientDetails  clientDetails =getClientDetailsService().loadClientByClientId(id,true);
-        _logger.debug("clientDetails {}",clientDetails);
         String authorizationUrl = "";
         try {
             authorizationUrl = String.format(OAUTH_V20_AUTHORIZATION_URL, 
@@ -126,7 +130,6 @@ public class AuthorizationEndpoint extends AbstractEndpoint {
             e.printStackTrace();
         }
         
-        _logger.debug("authorizationUrl {}" , authorizationUrl);
         
         return WebContext.redirect(authorizationUrl);
     }
@@ -140,6 +143,7 @@ public class AuthorizationEndpoint extends AbstractEndpoint {
                 Map<String, Object> model, 
                 @RequestParam Map<String, String> parameters,
                 @CurrentUser UserInfo currentUser,
+                HttpServletRequest request,
                 SessionStatus sessionStatus) {
         
          Principal principal=(Principal)AuthorizationUtils.getAuthentication();
@@ -211,10 +215,11 @@ public class AuthorizationEndpoint extends AbstractEndpoint {
                 WebContext.setAttribute(WebConstants.AUTHORIZE_SIGN_ON_APP, app);
             }
             
-            // Place auth request into the model so that it is stored in the session
-            // for approveOrDeny to use. That way we make sure that auth request comes from the session,
-            // so any auth request parameters passed to approveOrDeny will be ignored and retrieved from the session.
-            momentaryService.put(currentUser.getSessionId(), "authorizationRequest", authorizationRequest);
+            // 保留原始查询字符串，避免续接时重新编码 state、nonce 或 PKCE 参数。
+            String authorizeUrl = request.getRequestURI() + "?" + request.getQueryString();
+            String ticket = approvalTransactions.create(
+                    authorizationRequest, currentUser, request.getSession().getId(), authorizeUrl);
+            request.setAttribute(OAuth20ApprovalTransactions.REQUEST_ATTRIBUTE, ticket);
             
             return getUserApprovalPageResponse(model, authorizationRequest, (Authentication) principal);
 
@@ -231,17 +236,19 @@ public class AuthorizationEndpoint extends AbstractEndpoint {
     //approval must post
     @PostMapping(value  = {OAuth2Constants.ENDPOINT.ENDPOINT_AUTHORIZE+"/approval"}, params = OAuth2Constants.PARAMETER.USER_OAUTH_APPROVAL)
     @ResponseBody
-    public Message< String> authorizeApproveOrDeny(@RequestParam Map<String, String> approvalParameters,@CurrentUser UserInfo currentUser) {
+    public Message<String> authorizeApproveOrDeny(@RequestParam Map<String, String> approvalParameters,
+            @CurrentUser UserInfo currentUser, HttpServletRequest request) {
         Principal principal = (Principal)AuthorizationUtils.getAuthentication();
         if (!(principal instanceof Authentication)) {
             throw new InsufficientAuthenticationException(
                     "User must be authenticated with Spring Security before authorizing an access token.");
         }
 
-        AuthorizationRequest authorizationRequest = (AuthorizationRequest) momentaryService.get(currentUser.getSessionId(), "authorizationRequest");
+        AuthorizationRequest authorizationRequest = approvalTransactions.submit(
+                approvalParameters.get("oauth_approval"), currentUser, request.getSession().getId());
 
         if (authorizationRequest == null) {
-            throw new InvalidRequestException("Cannot approve uninitialized authorization request.");
+            return new Message<>(Message.FAIL, OAuth20ApprovalTransactions.EXPIRED_MESSAGE);
         }
 
         Set<String> responseTypes = authorizationRequest.getResponseTypes();
@@ -315,7 +322,6 @@ public class AuthorizationEndpoint extends AbstractEndpoint {
                     authorizationRequest,
                     generateCode(authorizationRequest, authUser)
             );
-            _logger.debug("successfulRedirect {}" , successfulRedirect);
             return successfulRedirect;
         }
         catch (OAuth2Exception e) {

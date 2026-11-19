@@ -100,7 +100,7 @@ public class DefaultTokenServices implements AuthorizationServerTokenServices, R
             _logger.debug("{}({}) , session {} access for logout clear ",
                     principal.getUsername(),principal.getUserId(),principal.getSessionId());
             String clientId = authentication.getOAuth2Request().getRequestParameters().get(OAuth2Constants.PARAMETER.CLIENT_ID);
-            _logger.debug("client_id {} token {}",clientId, accessToken);
+            _logger.debug("OAuth client session registered for logout revocation");
             Apps app = appsService.get(clientId, true);
             VisitedDto visited = new VisitedDto(app,principal.getSessionId());
             visited.setToken(accessToken.getValue());
@@ -115,6 +115,8 @@ public class DefaultTokenServices implements AuthorizationServerTokenServices, R
     @Transactional
     public OAuth2AccessToken createAccessToken(OAuth2Authentication authentication) throws AuthenticationException {
 
+        // 再次验证配置与服务器资源绑定，防止其他 grant 绕过 MCP 策略。
+        org.dromara.maxkey.authz.oauth2.provider.client.McpClientPolicy.validateStored(clientDetailsService.loadClientByClientId(authentication.getOAuth2Request().getClientId(), true), authentication.getOAuth2Request());
         OAuth2AccessToken existingAccessToken = tokenStore.getAccessToken(authentication);
         OAuth2RefreshToken refreshToken = null;
         if (existingAccessToken != null) {

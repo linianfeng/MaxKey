@@ -19,6 +19,7 @@ package org.dromara.maxkey.synchronizer;
 
 import java.util.HashMap;
 
+import org.dromara.maxkey.crypto.password.PasswordReciprocal;
 import org.dromara.maxkey.entity.Synchronizers;
 import org.dromara.maxkey.persistence.service.SynchronizersService;
 import org.dromara.maxkey.web.WebContext;
@@ -40,6 +41,7 @@ public class SynchronizerJob  implements Job {
     
     private static HashMap<String,Integer> jobStatus = new HashMap<>();
 
+    /** 从持久化配置加载任务，并在调用同步服务前解密其凭据。 */
     @Override
     public void execute(JobExecutionContext context){
         Synchronizers synchronizer = readSynchronizer(context);
@@ -58,13 +60,18 @@ public class SynchronizerJob  implements Job {
             logger.debug("synchronizer : {}" , synchronizer.getName()+"("+synchronizer.getId()+"_"+synchronizer.getSourceType()+")");
             logger.debug("synchronizer service : {}" , synchronizer.getService());
             logger.debug("synchronizer Scheduler : {}" , synchronizer.getScheduler());
+            // 定时入口直接读取数据库，与管理端手动同步一样，仅在执行时使用明文凭据。
+            String credentials = synchronizer.getCredentials();
+            if (credentials != null && !credentials.isBlank()) {
+                synchronizer.setCredentials(PasswordReciprocal.getInstance().decoder(credentials));
+            }
             ISynchronizerService service = (ISynchronizerService)WebContext.getBean(synchronizer.getService());
             service.setSynchronizer(synchronizer);
             service.sync();
             jobStatus.put(synchronizer.getId(),   JOBSTATUS.FINISHED);
-            logger.debug("SynchronizerJob is success  " );
+            logger.info("Synchronizer job {} completed", synchronizer.getId());
         }catch(Exception e) {
-            logger.error("Exception " ,e);
+            logger.error("Synchronizer job {} failed", synchronizer.getId(), e);
             jobStatus.put(synchronizer.getId(),  JOBSTATUS.STOP);
         }
         logger.debug("SynchronizerJob is finished . " );
@@ -78,7 +85,7 @@ public class SynchronizerJob  implements Job {
         }
         //read synchronizer by id from database
         Synchronizers synchronizer = synchronizersService.get(jobSynchronizer.getId());
-        logger.trace("synchronizer {}" , synchronizer);
+        logger.trace("Loaded synchronizer job {}", synchronizer.getId());
         return synchronizer;
     }
     

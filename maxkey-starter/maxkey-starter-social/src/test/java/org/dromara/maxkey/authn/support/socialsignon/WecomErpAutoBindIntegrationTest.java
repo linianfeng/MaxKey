@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.dromara.maxkey.authn.LoginCredential;
@@ -26,8 +27,13 @@ import org.dromara.maxkey.entity.ChangePassword;
 import org.dromara.maxkey.entity.Institutions;
 import org.dromara.maxkey.entity.SocialsAssociate;
 import org.dromara.maxkey.entity.SocialsProvider;
+import org.dromara.maxkey.entity.Synchronizers;
 import org.dromara.maxkey.entity.cnf.CnfPasswordPolicy;
+import org.dromara.maxkey.entity.idm.UserInfo;
 import org.dromara.maxkey.persistence.service.PasswordPolicyValidatorService;
+import org.dromara.maxkey.synchronizer.workweixin.WecomErpDirectoryService;
+import org.dromara.maxkey.synchronizer.workweixin.WorkweixinUsersService;
+import org.dromara.maxkey.synchronizer.workweixin.entity.WorkWeixinUsers;
 import org.dromara.maxkey.web.WebConstants;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,11 +54,14 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class WecomErpAutoBindIntegrationTest {
     private static final String NAME = "WE_JIT_TEST_USER";
     private static final long ROW = 9_000_100_001L;
+    private static final String JOB = "9800123";
     private JdbcTemplate mysql;
     private JdbcTemplate erp;
     private WecomErpAutoBindService binding;
     private SocialsProvider provider;
     private ErpMigrationService migration;
+    private WecomErpDirectoryService directory;
+    private Synchronizers job;
     private MockHttpServletRequest request;
 
     /** 使用专用来源及测试账号连接隔离数据库，不请求腾讯或正式系统。 */
@@ -70,6 +79,13 @@ class WecomErpAutoBindIntegrationTest {
         var factory = new DefaultListableBeanFactory();
         factory.registerSingleton("migration", migration);
         binding = new WecomErpAutoBindService(mysql, factory.getBeanProvider(ErpMigrationService.class), true, "test-corp", "test-agent", "1");
+        directory = new WecomErpDirectoryService(mysql, factory.getBeanProvider(ErpMigrationService.class), true, "1", "test-corp");
+        job = new Synchronizers();
+        job.setId(JOB);
+        job.setName("Synthetic WeCom directory");
+        job.setInstId("1");
+        job.setPrincipal("test-corp");
+        job.setService("workweixinSynchronizerService");
         provider = new SocialsProvider();
         provider.setInstId("1");
         provider.setProvider("workweixin");
@@ -91,6 +107,7 @@ class WecomErpAutoBindIntegrationTest {
         erp.update("DELETE FROM dbo.voion_maxkey_migration WHERE source_id='local-wecom-tests'");
         erp.update("DELETE FROM dbo.pass_hd WHERE autokey=?", ROW);
         mysql.update("DELETE FROM mxk_socials_associate WHERE socialuserid=?", NAME);
+        mysql.update("DELETE FROM mxk_synchro_related WHERE syncId=?", JOB);
         for (String id : mysql.queryForList("SELECT user_id FROM mxk_voion_migration WHERE source_id='local-wecom-tests'", String.class)) {
             mysql.update("DELETE FROM mxk_socials_associate WHERE userid=?", id);
             mysql.update("DELETE FROM mxk_userinfo WHERE id=?", id);
@@ -147,6 +164,126 @@ class WecomErpAutoBindIntegrationTest {
                 + "VALUES (?,'unrelated-user','unrelated-name','workweixin',?,'1')", UUID.randomUUID().toString(), NAME);
         assertCode("IDENTITY_CONFLICT", () -> binding.bindVerified(verified(), provider));
         assertEquals("unrelated-user", mysql.queryForObject("SELECT userid FROM mxk_socials_associate WHERE socialuserid=?", String.class, NAME));
+    }
+
+    /** 复现 50125：ERP 已迁移、本地映射丢失、同步账号已启用且工号为空。 */
+    @Test
+    void completedErpIdentityMissingLocallyRequiresRecovery() {
+        erp.update("INSERT dbo.voion_maxkey_migration(source_id,source_row_id,account_id,maxkey_user_id,"
+                + "user_name,operation_id,migration_state) VALUES (?,?,?,?,?,?,'COMPLETE')",
+                "local-wecom-tests", ROW, UUID.randomUUID().toString(), "original-managed-id", NAME,
+                UUID.randomUUID().toString());
+        String imported = UUID.randomUUID().toString();
+        mysql.update("INSERT INTO mxk_userinfo(id,username,password,decipherable,instid,status) VALUES (?,?,'','','1',1)",
+                imported, NAME);
+        mysql.update("INSERT INTO mxk_synchro_related(id,objectid,objecttype,syncId,originId,instId) VALUES (?,?,?,?,?,'1')",
+                UUID.randomUUID().toString(), imported, UserInfo.CLASS_TYPE, JOB, NAME);
+        try {
+            var row = directory.reconcile(job, null, 10).rows().getFirst();
+            assertEquals("IDENTITY_RECOVERY_REQUIRED", row.code());
+            assertEquals(1, row.status());
+            assertTrue(row.employeeNumberMissing());
+            assertCode("IDENTITY_RECOVERY_REQUIRED", () -> directory.synchronize(job, NAME, profile("Synced Member")));
+            assertCode("IDENTITY_RECOVERY_REQUIRED", () -> binding.bindVerified(verified(), provider));
+            assertEquals(imported, mysql.queryForObject("SELECT id FROM mxk_userinfo WHERE username=?", String.class, NAME));
+        } finally {
+            mysql.update("DELETE FROM mxk_userinfo WHERE id=?", imported);
+        }
+        assertCode("IDENTITY_RECOVERY_REQUIRED", () -> binding.bindVerified(verified(), provider));
+        assertEquals(0, mysql.queryForObject("SELECT COUNT(*) FROM mxk_voion_migration WHERE username=?", Integer.class, NAME));
+    }
+
+    /** 重复同步复用身份，工号以 ERP 为准，绑定只由 OAuth 入口建立。 */
+    @Test
+    void repeatedDirectorySyncUpdatesOnlyManagedProfile() {
+        var imported = profile("First Directory Name");
+        imported.setEmployeeNumber("untrusted-directory-number");
+        imported.setStatus(0);
+        directory.synchronize(job, NAME, imported);
+        String id = mysql.queryForObject("SELECT id FROM mxk_userinfo WHERE username=?", String.class, NAME);
+        assertEquals(0, mysql.queryForObject("SELECT COUNT(*) FROM mxk_socials_associate WHERE socialuserid=?", Integer.class, NAME));
+        directory.synchronize(job, NAME, profile("Updated Directory Name"));
+        directory.synchronize(job, NAME, profile(" "));
+        assertEquals(id, binding.bindVerified(verified(), provider).getUserId());
+        var user = mysql.queryForMap("SELECT id,displayname,employeenumber,status,password FROM mxk_userinfo WHERE username=?", NAME);
+        assertEquals(id, user.get("id"));
+        assertEquals("Updated Directory Name", user.get("displayname"));
+        assertEquals("WE_TEST_EMP", user.get("employeenumber"));
+        assertEquals(1, ((Number) user.get("status")).intValue());
+        assertEquals("", user.get("password"));
+        assertEquals("IDENTITY_ONLY", mysql.queryForObject("SELECT phase FROM mxk_voion_migration WHERE user_id=?", String.class, id));
+        assertEquals(id, mysql.queryForObject("SELECT objectid FROM mxk_synchro_related WHERE syncId=?", String.class, JOB));
+        var report = directory.reconcile(job, null, 1);
+        assertEquals("MANAGED", report.rows().getFirst().code());
+        assertEquals(id, report.rows().getFirst().managedUserId());
+        assertFalse(report.rows().getFirst().employeeNumberMissing());
+        assertNull(report.nextCursor());
+        mysql.update("INSERT INTO mxk_socials_associate(id,userid,username,provider,socialuserid,instid) "
+                + "VALUES (?,'stale-target',?,'workweixin',?,'1')", UUID.randomUUID().toString(), NAME, NAME);
+        assertEquals("SOCIAL_BINDING_CONFLICT", directory.reconcile(job, null, 1).rows().getFirst().code());
+        assertEquals(2, mysql.queryForObject("SELECT COUNT(*) FROM mxk_socials_associate WHERE socialuserid=?",
+                Integer.class, NAME));
+    }
+
+    /** 同步和并发 OAuth 回调首次处理同一成员时只建立一个身份、关系和绑定。 */
+    @Test
+    void concurrentDirectorySyncAndCallbacksShareIdentity() throws Exception {
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(4)) {
+            var syncs = new ArrayList<java.util.concurrent.Future<?>>();
+            var logins = new ArrayList<java.util.concurrent.Future<SocialsAssociate>>();
+            for (int i = 0; i < 2; i++) {
+                syncs.add(executor.submit(() -> {
+                    assertTrue(start.await(10, TimeUnit.SECONDS));
+                    directory.synchronize(job, NAME, profile("Directory Name"));
+                    return null;
+                }));
+                logins.add(executor.submit(() -> {
+                    assertTrue(start.await(10, TimeUnit.SECONDS));
+                    return binding.bindVerified(verified(), provider);
+                }));
+            }
+            start.countDown();
+            for (var sync : syncs) sync.get(30, TimeUnit.SECONDS);
+            var first = logins.getFirst().get(30, TimeUnit.SECONDS);
+            var second = logins.getLast().get(30, TimeUnit.SECONDS);
+            assertEquals(first.getUserId(), second.getUserId());
+            assertEquals(first.getId(), second.getId());
+            assertEquals(first.getUserId(), mysql.queryForObject("SELECT id FROM mxk_userinfo WHERE username=?", String.class, NAME));
+            assertEquals(first.getUserId(), mysql.queryForObject("SELECT objectid FROM mxk_synchro_related WHERE syncId=?", String.class, JOB));
+        }
+        assertEquals(1, mysql.queryForObject("SELECT COUNT(*) FROM mxk_socials_associate WHERE socialuserid=?", Integer.class, NAME));
+        assertEquals(1, mysql.queryForObject("SELECT COUNT(*) FROM mxk_voion_migration WHERE username=?", Integer.class, NAME));
+    }
+
+    /** 普通任务的状态无需字段映射，工号资料与用户名独立。 */
+    @Test
+    void directoryStatusDoesNotDependOnFieldMapping() {
+        var users = new WorkweixinUsersService(directory);
+        users.setSynchronizer(job);
+        var member = new WorkWeixinUsers();
+        member.setUserid(NAME);
+        member.setAlias("test-number");
+        var fieldMap = java.util.Map.of("username", "userid", "employeeNumber", "alias");
+        for (var status : java.util.Map.of(1, 1, 2, 4, 4, 2, 5, 4, 99, 2).entrySet()) {
+            member.setStatus(status.getKey());
+            var user = users.buildUserInfoByFiledMap(member, fieldMap);
+            assertEquals(status.getValue(), user.getStatus());
+            assertEquals(NAME, user.getUsername());
+            assertEquals("test-number", user.getEmployeeNumber());
+            assertEquals(status.getKey() == 5 ? "WITHDRAWN" : "RESIDENT", user.getUserState());
+        }
+        member.setStatus(null);
+        assertEquals(2, users.buildUserInfoByFiledMap(member, fieldMap).getStatus());
+    }
+
+    /** 构造最小目录资料，使用已转换的本地部门。 */
+    private static UserInfo profile(String displayName) {
+        var profile = new UserInfo();
+        profile.setDisplayName(displayName);
+        profile.setDepartmentId("test-local-dept");
+        profile.setDepartment("Test Department");
+        return profile;
     }
 
     /** 已有关联不能绕过 ERP 停用检查。 */

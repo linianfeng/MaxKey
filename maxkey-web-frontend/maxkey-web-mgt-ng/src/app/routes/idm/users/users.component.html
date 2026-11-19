@@ -133,7 +133,9 @@
               <td nzAlign="left"> {{ data.jobTitle }}</td>
               <td nzAlign="center"> {{ data.gender == 1 ? ('mxk.users.gender.female' | i18n) : ('mxk.users.gender.male' | i18n) }}</td>
               <td nzAlign="center">
-                @if (data.status == 1) {
+                @if (data.status === 0) {
+                  {{ 'mxk.users.status.uninitialized' | i18n }}
+                } @else if (data.status == 1) {
                   <a title="{{ 'mxk.users.status.active' | i18n }}">
                     <i nz-icon nzType="check-circle" nzTheme="fill" style="color: green"> </i>
                   </a>

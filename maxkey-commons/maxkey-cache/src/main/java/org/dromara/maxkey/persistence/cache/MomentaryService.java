@@ -23,6 +23,7 @@ public interface MomentaryService {
 
     public  Object get(String sessionId , String name);
     
+    /** 原子取出并删除缓存值，保证并发消费最多成功一次。 */
     public  Object remove(String sessionId , String name);
     
 }

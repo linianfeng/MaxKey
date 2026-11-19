@@ -16,22 +16,38 @@
 
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { NzSafeAny } from 'ng-zorro-antd/core/types';
 import { Observable } from 'rxjs';
 
 import { BaseService } from './base.service';
-import { Apps } from '../entity/Apps';
 import { Message } from '../entity/Message';
+
+/** 确认页所需的应用信息，由服务端按当前授权事务返回。 */
+export interface OAuth2ApprovalDetails {
+  clientId: string;
+  appName: string;
+  iconBase64: string;
+  approval_prompt: string;
+}
 
 @Injectable({
   providedIn: 'root'
 })
-export class Oauth2ApproveService extends BaseService<Apps> {
+export class Oauth2ApproveService extends BaseService<OAuth2ApprovalDetails> {
   constructor(private _httpClient: HttpClient) {
     super(_httpClient, '/authz/oauth/v20/approval_confirm');
   }
 
-  approval(body: any): Observable<Message<Apps>> {
-    return this.http.post<Message<Apps>>(`/authz/oauth/v20/authorize/approval?user_oauth_approval=${body.user_oauth_approval}`, body);
+  /** 同意一次指定的授权事务。 */
+  approval(ticket: string, approved: boolean): Observable<Message<string>> {
+    return this.http.post<Message<string>>('/authz/oauth/v20/authorize/approval', null, {
+      params: { oauth_approval: ticket, user_oauth_approval: approved }
+    });
+  }
+
+  /** 企微回调后请求服务端重新发起原授权。 */
+  resume(ticket: string): Observable<Message<string>> {
+    return this.http.post<Message<string>>(`${this.server.urls.base}/resume`, null, {
+      params: { oauth_approval: ticket }
+    });
   }
 }

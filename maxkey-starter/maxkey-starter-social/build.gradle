@@ -3,6 +3,9 @@ description = "maxkey-starter-social"
 
 
 dependencies {
+    // 企业微信目录和 OAuth 集成测试使用同一组隔离数据库验证两条入口。
+    testImplementation project(":maxkey-synchronizers:maxkey-synchronizer-workweixin")
+    testImplementation project(":maxkey-synchronizers:maxkey-synchronizer")
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:${junitVersion}"
     // 两库自动关联集成测试需要独立加载 SQL Server 驱动，正式应用由 Web 模块提供运行时依赖。
     testRuntimeOnly 'com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11'

@@ -66,7 +66,7 @@ export class CallbackComponent implements OnInit {
             this.reuseTabService?.clear();
             // 设置用户Token信息
             this.authnService.auth(res.data);
-            this.authnService.navigate({});
+            this.authnService.navigate({}, this.provider === 'workweixin');
             return;
           } else if (res.code === 102) {
             //绑定用户

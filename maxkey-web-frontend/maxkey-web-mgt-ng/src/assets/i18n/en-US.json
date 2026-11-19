@@ -197,6 +197,7 @@
 			"ims": "IMS",
 			"status": "Status",
 			"status.active": "Active",
+			"status.uninitialized": "Legacy status not initialized",
 			"status.lock": "Locked",
 			"status.inactive": "Inactive",
 			"status.delete": "Deleted",

@@ -197,6 +197,7 @@
 			"ims": "即时通讯",
 			"status": "状态",
 			"status.active": "活动",
+			"status.uninitialized": "历史状态未初始化",
 			"status.lock": "锁定",
 			"status.inactive": "不活动",
 			"status.forbidden": "禁用",

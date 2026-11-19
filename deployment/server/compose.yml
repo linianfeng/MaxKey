@@ -35,6 +35,7 @@ services:
       DATABASE_NAME: maxkey
       DATABASE_USER: voion_sso
       DATABASE_PWD: ${SSO_DB_PASSWORD}
+      MAXKEY_MCP_ENABLED: ${MAXKEY_MCP_ENABLED:-false}
       SSO_PUBLIC_URL: ${SSO_PUBLIC_URL}
       SSO_HOST: ${SSO_HOST}
       SSO_PUBLIC_SCHEME: ${SSO_PUBLIC_SCHEME:-https}

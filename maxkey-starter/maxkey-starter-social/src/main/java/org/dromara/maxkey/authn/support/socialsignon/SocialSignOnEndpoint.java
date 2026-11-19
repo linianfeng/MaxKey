@@ -240,6 +240,7 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
             case "ACCOUNT_LOCKED" -> "集团账号已锁定，请解锁后重试";
             case "NOT_ALLOWED" -> "该企业微信身份不在允许的集团内部账号范围内";
             case "IDENTITY_CONFLICT", "AMBIGUOUS_IDENTITY" -> "账号关联存在冲突，请联系管理员处理";
+            case "IDENTITY_RECOVERY_REQUIRED" -> "账号身份待恢复，请联系管理员处理";
             case "MIGRATION_PENDING", "MIGRATION_BUSY" -> "账号正在处理密码迁移，请稍后重试或联系管理员";
             default -> "集团账号服务暂时不可用，请稍后重试";
         };

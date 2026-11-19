@@ -74,12 +74,11 @@ public class RedisMomentaryService implements MomentaryService {
     @Override
     public Object remove(String sessionId, String name) {
         RedisConnection conn = connectionFactory.getConnection();
-        String sessionKey = getSessionKey(sessionId , name); 
-        Object value = conn.getObject(sessionKey);
-        conn.delete(getSessionKey(sessionId , name));
-        conn.close();
-        _logger.trace("key {}, value {}",sessionKey,value);
-        return value;
+        try {
+            return conn.removeObject(getSessionKey(sessionId, name));
+        } finally {
+            conn.close();
+        }
     }
     
     private String getSessionKey(String sessionId , String name) {

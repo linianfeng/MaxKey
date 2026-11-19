@@ -13,5 +13,7 @@ dependencies {
 	implementation project(":maxkey-persistence")
 	
 	implementation project(":maxkey-synchronizers:maxkey-synchronizer")
+	// 管理端从 provider-mgt 加载共享 ERP 源码，避免同时引入两套同名认证 Provider。
+	compileOnly project(":maxkey-authentications:maxkey-authentication-provider")
    
 }
