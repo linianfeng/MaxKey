@@ -9,9 +9,16 @@ dependencies {
 	implementation fileTree(dir: '../maxkey-lib/*/', include: '*.jar')
 	
 	implementation project(":maxkey-commons:maxkey-common")
+	implementation project(":maxkey-commons:maxkey-crypto")
 	implementation project(":maxkey-entity")
 	implementation project(":maxkey-persistence")
 	
 	implementation project(":maxkey-authentications:maxkey-authentication-core")
-   
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:${junitVersion}"
+    testImplementation 'com.h2database:h2:2.3.232'
+}
+
+// 目录契约与机构隔离测试使用 JUnit 5。
+tasks.named('test') {
+    useJUnitPlatform()
 }

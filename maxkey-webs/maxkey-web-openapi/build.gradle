@@ -56,4 +56,10 @@ dependencies {
    	//webapis
    	implementation project(":maxkey-web-apis:maxkey-web-api-scim")   
    	implementation project(":maxkey-web-apis:maxkey-web-api-rest")	
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:${junitVersion}"
+}
+
+// 验证宿主路由与独立目录鉴权的实际边界。
+tasks.named('test') {
+    useJUnitPlatform()
 }

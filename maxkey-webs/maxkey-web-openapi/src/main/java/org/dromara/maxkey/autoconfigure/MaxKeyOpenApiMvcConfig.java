@@ -29,6 +29,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+/** OpenAPI 路由注册；目录只读入口与历史 REST 认证保持各自明确的边界。 */
 @EnableWebMvc
 @AutoConfiguration
 public class MaxKeyOpenApiMvcConfig implements WebMvcConfigurer {
@@ -46,6 +47,7 @@ public class MaxKeyOpenApiMvcConfig implements WebMvcConfigurer {
     @Autowired
     RestApiPermissionAdapter restApiPermissionAdapter;
 
+    /** 旧接口保留历史认证；目录入口自行验证实时应用权限、秘密及机构归属。 */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         //addPathPatterns 用于添加拦截规则 ， 先把所有路径都加入拦截， 再一个个排除
@@ -95,6 +97,8 @@ public class MaxKeyOpenApiMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/**")
                 .addPathPatterns("/api/idm/**")
                 .addPathPatterns("/api/idm/scim/**")
+                // 只排除这两个自带完整鉴权的入口，避免旧解析器截断含冒号的秘密或转发到登录页。
+                .excludePathPatterns("/api/idm/Directory/Organizations/.search", "/api/idm/Directory/Users/.search")
                 ;
         
         logger.debug("add Rest Api Permission Adapter");
