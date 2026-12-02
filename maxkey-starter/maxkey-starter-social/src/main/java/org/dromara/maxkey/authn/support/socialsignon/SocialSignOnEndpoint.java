@@ -147,7 +147,7 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
                                   @CurrentUser UserInfo userInfo,
                                   HttpServletRequest request) {
         if (wecomErpAutoBindService.applies(provider)) {
-            return new Message<>(Message.ERROR, "企业微信按 ERP 登录名自动关联，请从登录页重新授权，无需手工绑定");
+            return new Message<>(Message.ERROR, "请由统一认证平台管理员完成企业微信账号绑定后重新登录");
         }
          //auth call back may exception 
         try {
@@ -190,9 +190,9 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
             }
 
             SocialsProvider socialSignOnProvider = socialSignOnProviderService.get(instId,provider);
-            // 必须在查询旧关联之前执行；否则旧关联可绕过 ERP 停用、锁定和企业来源限制。
+            // 企业微信登录以平台已有绑定为准；ERP 账号绑定及凭据校验由 ERP 自己处理。
             SocialsAssociate socialssssociate1 = wecomErpAutoBindService.applies(provider)
-                    ? wecomErpAutoBindService.bindVerified(socialsAssociate, socialSignOnProvider)
+                    ? wecomErpAutoBindService.resolveBoundIdentity(socialsAssociate, socialSignOnProvider)
                     : this.socialsAssociateService.get(socialsAssociate);
         
             _logger.debug("Loaded SocialSignOn Socials Associate : {}",socialssssociate1);
@@ -223,7 +223,7 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
                 
             }
         } catch (ErpAuthenticationException e) {
-            _logger.warn("WeCom ERP sign-on rejected: {}", e.getCode());
+            _logger.warn("WeCom platform sign-on rejected: {}", e.getCode());
             return new Message<>(Message.ERROR, autoBindError(e.getCode()));
         } catch(Exception e) {
              _logger.error("callback Exception  ",e);

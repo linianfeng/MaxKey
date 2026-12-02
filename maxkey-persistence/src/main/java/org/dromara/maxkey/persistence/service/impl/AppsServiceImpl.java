@@ -19,6 +19,7 @@ package org.dromara.maxkey.persistence.service.impl;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import org.apache.commons.lang3.StringUtils;
 import org.dromara.maxkey.entity.apps.Apps;
@@ -76,13 +77,30 @@ public class AppsServiceImpl extends JpaServiceImpl<AppsMapper,Apps,String> impl
         }
         Apps appDetails = null;
         if(cached) {
-            appDetails = detailsCacheStore.getIfPresent(appId + DETAIL_SUFFIX); 
-            if(appDetails == null) {
-                appDetails = this.get(appId);
-                detailsCacheStore.put(appId, appDetails);
-            }
+            appDetails = getCached(appId, this::get);
         }else {
             appDetails = this.get(appId);
+        }
+        return appDetails;
+    }
+
+    /**
+     * 从统一缓存键读取应用详情；加载结果为空时保持空值并交由调用方失败关闭。
+     *
+     * @param appId 应用标识
+     * @param loader 数据库加载器
+     * @return 已登记应用；未登记时返回 {@code null}
+     */
+    static Apps getCached(String appId, Function<String, Apps> loader) {
+        String cacheKey = appId + DETAIL_SUFFIX;
+        Apps appDetails = detailsCacheStore.getIfPresent(cacheKey);
+        if(appDetails == null) {
+            appDetails = loader.apply(appId);
+            // Caffeine 不接受 null。未登记应用必须继续走失败关闭流程，
+            // 同时缓存键必须与读取键一致，避免应用更新后长期命中错误条目。
+            if(appDetails != null) {
+                detailsCacheStore.put(cacheKey, appDetails);
+            }
         }
         return appDetails;
     }

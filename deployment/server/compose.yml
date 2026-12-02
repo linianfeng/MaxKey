@@ -24,7 +24,7 @@ services:
       options: { max-size: "20m", max-file: "3" }
 
   auth:
-    image: voion-sso/auth:20261031-wecom-browser1
+    image: voion-sso/auth:20261130-0f6b17cbc-container
     restart: unless-stopped
     env_file: ./.env.erp
     environment: &application-environment
@@ -35,7 +35,6 @@ services:
       DATABASE_NAME: maxkey
       DATABASE_USER: voion_sso
       DATABASE_PWD: ${SSO_DB_PASSWORD}
-      MAXKEY_MCP_ENABLED: ${MAXKEY_MCP_ENABLED:-false}
       SSO_PUBLIC_URL: ${SSO_PUBLIC_URL}
       SSO_HOST: ${SSO_HOST}
       SSO_PUBLIC_SCHEME: ${SSO_PUBLIC_SCHEME:-https}
@@ -50,12 +49,26 @@ services:
     logging: *logging
 
   admin:
-    image: voion-sso/admin:20261031-wecom-auto1
+    image: voion-sso/admin:20261130-0f6b17cbc-container
     restart: unless-stopped
     env_file: ./.env.erp
     environment:
       <<: *application-environment
       SPRING_PROFILES_ACTIVE: http,maxkey-mgt,deploy
+    volumes:
+      - ./config:/app/config:ro
+    depends_on:
+      mysql: { condition: service_healthy }
+    logging: *logging
+
+  openapi:
+    image: voion-sso/openapi:20261130-0f6b17cbc-r2
+    restart: unless-stopped
+    env_file: ./.env.erp
+    environment:
+      <<: *application-environment
+      SPRING_PROFILES_ACTIVE: http,maxkey-openapi,deploy
+      ERP_ENABLED: "false"
     volumes:
       - ./config:/app/config:ro
     depends_on:
@@ -70,5 +83,5 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./web:/usr/share/nginx/html:ro
-    depends_on: [auth, admin]
+    depends_on: [auth, admin, openapi]
     logging: *logging

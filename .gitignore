@@ -75,3 +75,6 @@ maxkey-web-frontend/maxkey-web-ng/dist
 # CodeGraph 与 Qoder 生成的本地索引、知识库仅保留在开发机。
 /.codegraph/
 /.qoder/
+
+# pnpm 本地依赖缓存，不纳入版本管理。
+/.pnpm-store/

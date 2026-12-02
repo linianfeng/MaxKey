@@ -98,7 +98,7 @@ export class I18NService extends AlainI18nBaseService {
    */
   loadLangData(lang: string): Observable<NzSafeAny> {
     // 静态 JSON 使用固定文件名，登录面板升级时必须更新缓存键以兼容旧浏览器标签。
-    return this.http.get(`./assets/i18n/${lang}.json?v=20261031-wecom-panel2`);
+    return this.http.get(`./assets/i18n/${lang}.json?v=20261122-wecom-auto1`);
   }
 
   use(lang: string, data: Record<string, unknown>): void {

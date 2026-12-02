@@ -7,6 +7,13 @@ dependencies {
     implementation project(":maxkey-commons:maxkey-common")
     implementation project(":maxkey-commons:maxkey-core")
     implementation project(":maxkey-commons:maxkey-crypto")
-    
+
     implementation project(":maxkey-entity")
+
+    // JUnit 5 测试必须显式启用平台引擎，否则 Gradle 会显示测试被跳过或找不到用例。
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:${junitVersion}"
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }

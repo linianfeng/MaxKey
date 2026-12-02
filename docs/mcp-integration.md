@@ -1,64 +1,114 @@
-# MaxKey MCP 认证接入
+# MaxKey 标准 OAuth/OIDC 与 MCP 集成
 
-本次新增 MCP 专用发现、资源绑定和 introspection，默认关闭。既有 ERP、派车及其他未标记 MCP 的客户端继续原流程。源码变更尚未发布到 `sso.voion.com`。
+更新：2026-11-20。
 
-## 客户端登记与开启
+## 组件边界
 
-在 MaxKey 管理端创建独立客户端，参考 [登记字段示例](../deployment/server/mcp/client-registration.example.json)。文件是字段说明，不能直接作为数据库导入脚本；真实 ID、resource、回调和密钥必须由部署登记确定。
+MaxKey 是通用 OAuth 2.0/OIDC 授权服务器，不解释 MCP 工具、数据产品、委托模式或数据权限。`mcp:data.read` 和 `mcp:data.audit` 是登记在普通 OAuth 客户端上的 scope 字符串，MaxKey 只负责签发和返回这些 scope，不据此授予业务数据访问权。
 
-| 客户端 | 必需登记 |
+AgentMcp 是 MCP 资源服务器。它负责：
+
+- 通过标准 RFC 7662 introspection 验证 opaque access token。
+- 校验固定 issuer、精确 audience、有效期、scope 和客户端登记。
+- 从自身受信配置推导 `delegated` 或 `service` 模式。
+- 对服务令牌要求标准主体 `sub == client_id`。
+
+System 继续负责应用与用户授权交集、产品消费授权、来源批准、行范围、字段权限和返回前复核。MaxKey 令牌不得直接传给 System。
+
+以下概念不得重新加入 MaxKey：
+
+- `mcp_enabled`、`mcp_introspection` 或其他 MCP 身份类型。
+- `/mcp/introspect`、MCP 专用发现文档或私有 OAuth challenge 字段。
+- `delegation_type`、业务租户、平台用户 ID 或数据权限版本。
+- 仅在 MCP 客户端上生效的 token granter、request factory、token key 或认证缓存分支。
+
+## 标准端点
+
+公开地址以部署配置的 issuer 为准。Voion 使用的路径形式为：
+
+| 用途 | 地址 |
 | --- | --- |
-| 公共 Agent 客户端 | `mcp_enabled:true`、`token_endpoint_auth_method:none`、`pkce:YES`、仅 authorization_code、精确回调、mcp:data.read、精确 resource_ids |
-| 服务客户端 | `mcp_enabled:true`、独立机密、仅 client_credentials、read scope 和精确 resource；平台还要登记明确服务主体 |
-| introspection 资源服务器 | `mcp_introspection:true`、独立机密、所负责 resource_ids；不与 Agent 或现有 SSO 客户端共用 |
+| OAuth 授权服务器发现 | `https://sso.voion.com/.well-known/oauth-authorization-server/sign/maxkey` |
+| OIDC 发现 | `https://sso.voion.com/sign/maxkey/.well-known/openid-configuration` |
+| 授权 | `https://sso.voion.com/sign/authz/oauth/v20/authorize` |
+| 换码 | `https://sso.voion.com/sign/authz/oauth/v20/token` |
+| RFC 7662 introspection | `https://sso.voion.com/sign/authz/oauth/v20/introspect` |
 
-只有经授权的审计客户端额外登记 `mcp:data.audit`，scope 本身不授予平台数据管理权。公共客户端首期无 refresh_token。MCP 授权与换码必须带相同 resource，例如正式的 `https://平台域名/api/agent/mcp`，不能携带多个 resource 或重复参数。所有机密通过管理端及部署机密注入，不写入示例文件。
+发现文档由可信部署配置生成，至少声明实际支持的授权方式、S256、scope 和标准端点。不得依据任意请求 Host 动态生成 issuer 或回调地址。
 
-设置 `MAXKEY_MCP_ENABLED=true` 后发布 auth 服务。`application-deploy.properties` 固定：
+## 客户端登记
 
-```properties
-maxkey.mcp.issuer=https://sso.voion.com/sign/maxkey
-maxkey.mcp.public-base-url=https://sso.voion.com/sign
+参考 [登记字段示例](../deployment/server/mcp/client-registration.example.json)。示例只描述标准字段，不包含真实密钥。
+
+| 用途 | 标准登记 |
+| --- | --- |
+| 用户委托客户端 | 公共客户端；`token_endpoint_auth_method:none`；S256 PKCE；仅 `authorization_code`；精确回调；`mcp:data.read`；正式 MCP 资源受众 |
+| 服务账户客户端 | 机密客户端；仅 `client_credentials`；独立凭据；所需只读 scope；正式 MCP 资源受众 |
+| Introspection 资源服务器 | 独立机密客户端；`client_secret_basic`；只拥有需要检查的令牌受众；不与用户或服务账户共享凭据 |
+
+公共客户端必须在 MaxKey 中同时存在应用主记录和 OAuth 客户端详情。`mxk_access` 仅控制能否进入授权应用，不授予业务数据权限。公共客户端首期不发放 refresh token，过期后重新授权。
+
+`resource_ids` 只表达标准令牌受众。MaxKey 不在授权、换码或令牌复用阶段执行 MCP 专用资源绑定；AgentMcp 在每次 introspection 后执行精确受众校验。
+
+## RFC 7662 introspection
+
+标准端点只接受 HTTPS POST 表单，不读取 query string 中的令牌。调用方必须使用唯一且格式正确的 Basic 客户端认证头，并已登记为该令牌受众的资源服务器。
+
+成功响应只包含：
+
+```json
+{
+  "active": true,
+  "iss": "https://sso.voion.com/sign/maxkey",
+  "sub": "stable-subject",
+  "client_id": "registered-client",
+  "scope": "mcp:data.read",
+  "aud": "https://platform.example/api/agent/mcp",
+  "exp": 1893456000
+}
 ```
 
-发现地址：
+用户令牌的 `sub` 是 MaxKey 永久用户 ID，不是可变的用户名或登录名。服务令牌的 `sub` 等于 `client_id`。端点不返回原始令牌、密码、`delegation_type`、平台租户或数据权限信息，也不记录令牌。
 
-- `https://sso.voion.com/.well-known/oauth-authorization-server/sign/maxkey`
-- `https://sso.voion.com/sign/maxkey/.well-known/openid-configuration`
+无效、过期、撤销、受众不匹配或客户端登记失效的令牌返回 `{"active":false}`；调用方认证失败返回 401。TokenStore 或客户端登记读取异常时失败关闭。
 
-`deployment/server/nginx.conf.template` 和当前生成配置都补上根发现映射。生产仍由现有渲染脚本生成 Nginx 配置，不能让渲染覆盖新 location。`/sign/authz/oauth/v20/mcp/introspect` 只接受 HTTPS POST，使用资源服务器 Basic 凭据，禁止 query-string token，返回标准 active/iss/sub/client_id/scope/aud/exp/delegation_type，不回显 token。
+## 部署与兼容
 
-当前部署通过受信任 Nginx 提供固定 Forwarded headers，已有 `server.forward-headers-strategy=framework`。auth 内部端口必须仅供受信任代理访问，不能把该端口公开给客户端伪造 HTTPS。部署前确认负载均衡与 Nginx 的 HTTPS 信任链，不能放宽端点的 isSecure 检查。
+通用配置项位于 `application-deploy.properties`：
 
-## 令牌和身份语义
+```properties
+maxkey.oauth.authorization-server.issuer=https://sso.voion.com/sign/maxkey
+maxkey.oauth.authorization-server.scopes-supported=openid,email,profile,address,phone,mcp:data.read,mcp:data.audit
+```
 
-access_token 保持不透明，JWT id_token 不用于 MCP 数据访问。授权、换码、存储/复用、introspection 均验证登记 resource；服务器生成的绑定不能由客户端扩展参数覆盖。令牌复用键包含 MCP resource 与永久用户主体，防止同用户、scope 的访问令牌跨资源复用。公共客户端继续 S256、一次性授权码、精确回调规则。
+仓库中的 Nginx 模板负责把根路径标准发现地址转发到 MaxKey 的 issuer 路径。生产环境必须确认现有渲染脚本不会覆盖该 location。MaxKey 内部端口只允许受信任代理访问，TLS 与 Forwarded headers 的信任边界由部署层固定。
 
-introspection 每次重新读取客户端登记及凭据，绕过旧的客户端缓存。授权模式、scope、resource、PKCE 登记收紧后旧令牌被拒绝。用户 sub 固定 `SignPrincipal.getUserId()`，服务 sub 为 `client:client_id`。平台须显式映射永久 sub，不能以用户名自动匹配。
+历史数据库中的 `mcp_enabled` 和 `mcp_introspection` 附加字段不再被代码读取，可使用仓库提供的幂等清理脚本移除。客户端登记只保留标准字段，例如：
 
-共享 TokenStore/授权处理器中的令牌及凭据对象日志已移除。MCP 请求守卫在 MVC 参数折叠前拒绝重复参数和非 TLS 请求；未登记 MCP 的历史客户端不受新增资源规则影响。
+```json
+{"token_endpoint_auth_method":"none"}
+```
 
-## 验证证据与路径
+或：
 
-| 证据 | 结果 | 对应实现 |
-| --- | --- | --- |
-| McpResourceBindingTest | 正常换码、重放拒绝、resource 替换/缺失、scope、PKCE 降级、复用键与旧客户端兼容 | McpClientPolicy、DefaultOAuth2RequestFactory、AuthorizationCodeTokenGranter、DefaultAuthenticationKeyGenerator |
-| McpIntrospectionTest | 永久 sub、资源服务器认证、ID Token/HTTP/错误资源/到期/撤销/登记变更拒绝 | McpIntrospectionEndpoint、mcpClientAuthenticationManager |
-| McpRequestGuardTest | 重复参数和 HTTP 拒绝，旧客户端保持原链路 | McpRequestGuard |
-| 原 OAuth 测试 | 与本次新增测试共同运行成功 | 原 PKCE/授权确认等测试 |
+```json
+{"token_endpoint_auth_method":"client_secret_basic"}
+```
 
-从仓库根目录执行（JDK 21）：
+既有 ERP、派车和其他 SSO 客户端不因 MCP 接入改变 issuer、授权方式或回调规则。
+
+## 验证
+
+使用 JDK 21：
 
 ```powershell
 ./gradlew.bat :maxkey-protocols:maxkey-protocol-oauth-2.0:test --console=plain
 ```
 
-本次使用隔离内存 TokenStore 和 Servlet 请求，没有使用线上凭据。正式启用前还需：真实 S256 浏览器授权及精确回调、正式 discovery 域名、当前客户端密码校验、撤销后平台最终复核、服务主体绑定、多副本代理与 TLS。平台侧官方客户端与 Ocelot 的真实 HTTP 测试在 VoionPD 仓库 `tests/AgentMcpProtocolChecks`。
+测试覆盖标准发现路径、S256、授权码、客户端 Basic 认证、永久用户主体、精确受众、撤销和失败关闭。AgentMcp 仓库的 `AgentMcpProtocolChecks` 负责证明官方 MCP Client 经真实 HTTP 调用时，无私有 `delegation_type` 的标准响应仍能由本地登记映射到正确模式。
 
-## 发布与回滚
+## 回滚
 
-先发布默认关闭的兼容能力，再登记新客户端/用户绑定，最后灰度启用 MCP。停止 MCP 时关闭平台入口和 `MAXKEY_MCP_ENABLED`；既有客户端无需更换 issuer。保留 TokenStore 和授权审计，不删除旧 SSO 客户端，不把 MCP 请求回退到旧通用 introspection。
+MaxKey 没有 MCP 专用运行开关。回滚时关闭 AgentMcp 路由或停止 AgentMcp/System 数据入口，并恢复上一通用 OAuth/OIDC 镜像。保留令牌存储、身份绑定和审计数据；不得为了恢复兼容性重新开放未登记应用、MCP 专用认证分支或绕过数据授权的查询入口。
 
-本仓库原有未提交修改已保留；本次只修改 OAuth/MCP 相关实现、必要日志与部署映射。变更与平台仓库分别审查。
-
-依据：[官方 C# SDK OAuth](https://csharp.sdk.modelcontextprotocol.io/v2/concepts/transports/transports.html)、[RFC 7662](https://www.rfc-editor.org/rfc/rfc7662)、[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)。
+依据：[RFC 7662](https://www.rfc-editor.org/rfc/rfc7662)、[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)、[MCP C# SDK OAuth 说明](https://csharp.sdk.modelcontextprotocol.io/v2/concepts/transports/transports.html)。

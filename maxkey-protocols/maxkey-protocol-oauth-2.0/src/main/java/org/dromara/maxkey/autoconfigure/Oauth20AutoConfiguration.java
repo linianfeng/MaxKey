@@ -364,9 +364,9 @@ public class Oauth20AutoConfiguration implements InitializingBean {
     }
     
     
-    /** MCP 资源服务器认证不缓存客户端密钥，撤销与密钥轮换在下一次检查生效。 */
-    @Bean(name = "mcpClientAuthenticationManager")
-    ProviderManager mcpClientAuthenticationManager(
+    /** RFC 7662 调用方认证不缓存客户端密钥，撤销与密钥轮换在下一次检查生效。 */
+    @Bean(name = "introspectionClientAuthenticationManager")
+    ProviderManager introspectionClientAuthenticationManager(
             JdbcClientDetailsService clients,
             @Qualifier("passwordReciprocal") PasswordEncoder passwordReciprocal) {
         var userDetails = new ClientDetailsUserDetailsService((id, cached) -> clients.loadClientByClientId(id, false));

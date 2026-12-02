@@ -2,10 +2,10 @@
 
 <nz-card [nzBordered]="false">
   <form nz-form nzLayout="inline" (ngSubmit)="onSearch()" class="search__form">
-    <div nz-row [nzGutter]="{ xs: 8, sm: 8, md: 24, lg: 24, xl: 48, xxl: 48 }">
-      <div nz-col nzMd="16" nzSm="24">
+    <div nz-row [nzGutter]="{ xs: 8, sm: 8, md: 8, lg: 24, xl: 48, xxl: 48 }">
+      <div nz-col nzXs="24" nzSm="12" nzMd="8" nzLg="6">
         <nz-form-item>
-          <nz-form-label nzFor="name">{{ 'mxk.users.username' | i18n }}</nz-form-label>
+          <nz-form-label nzFor="username">{{ 'mxk.users.username' | i18n }}</nz-form-label>
           <nz-form-control>
             <input
               nz-input
@@ -18,10 +18,142 @@
           </nz-form-control>
         </nz-form-item>
       </div>
-      <div nz-col [nzSpan]="query.expandForm ? 24 : 8" [class.text-right]="query.expandForm">
+      <div nz-col nzXs="24" nzSm="12" nzMd="8" nzLg="6">
+        <nz-form-item>
+          <nz-form-label nzFor="displayName">{{ 'mxk.users.displayName' | i18n }}</nz-form-label>
+          <nz-form-control>
+            <input
+              nz-input
+              [(ngModel)]="query.params.displayName"
+              [ngModelOptions]="{ standalone: true }"
+              name="displayName"
+              placeholder=""
+              id="displayName"
+            />
+          </nz-form-control>
+        </nz-form-item>
+      </div>
+      <div nz-col nzXs="24" nzSm="12" nzMd="8" nzLg="6">
+        <nz-form-item>
+          <nz-form-label nzFor="userType">{{ 'mxk.users.userType' | i18n }}</nz-form-label>
+          <nz-form-control>
+            <nz-select
+              nzAllowClear
+              nzPlaceHolder="{{ 'mxk.text.all' | i18n }}"
+              [(ngModel)]="query.params.userType"
+              [ngModelOptions]="{ standalone: true }"
+              name="userType"
+              id="userType"
+            >
+              <nz-option [nzValue]="null" nzLabel="{{ 'mxk.text.all' | i18n }}" />
+              <nz-option nzValue="EMPLOYEE" nzLabel="{{ 'mxk.users.userType.employee' | i18n }}" />
+              <nz-option nzValue="SUPPLIER" nzLabel="{{ 'mxk.users.userType.supplier' | i18n }}" />
+              <nz-option nzValue="CUSTOMER" nzLabel="{{ 'mxk.users.userType.customer' | i18n }}" />
+              <nz-option nzValue="CONTRACTOR" nzLabel="{{ 'mxk.users.userType.contractor' | i18n }}" />
+              <nz-option nzValue="DEALER" nzLabel="{{ 'mxk.users.userType.dealer' | i18n }}" />
+              <nz-option nzValue="PARTNER" nzLabel="{{ 'mxk.users.userType.partner' | i18n }}" />
+              <nz-option nzValue="EXTERNAL" nzLabel="{{ 'mxk.users.userType.external' | i18n }}" />
+              <nz-option nzValue="INTERN" nzLabel="{{ 'mxk.users.userType.intern' | i18n }}" />
+              <nz-option nzValue="TEMP" nzLabel="{{ 'mxk.users.userType.temp' | i18n }}" />
+            </nz-select>
+          </nz-form-control>
+        </nz-form-item>
+      </div>
+      <div nz-col nzXs="24" nzSm="12" nzMd="8" nzLg="6">
+        <nz-form-item>
+          <nz-form-label nzFor="statusQuery">{{ 'mxk.text.status' | i18n }}</nz-form-label>
+          <nz-form-control>
+            <nz-select
+              nzAllowClear
+              nzPlaceHolder="{{ 'mxk.text.all' | i18n }}"
+              [(ngModel)]="query.params.statusQuery"
+              [ngModelOptions]="{ standalone: true }"
+              name="statusQuery"
+              id="statusQuery"
+            >
+              <nz-option [nzValue]="null" nzLabel="{{ 'mxk.text.all' | i18n }}" />
+              <nz-option [nzValue]="1" nzLabel="{{ 'mxk.users.status.active' | i18n }}" />
+              <nz-option [nzValue]="2" nzLabel="{{ 'mxk.users.status.inactive' | i18n }}" />
+              <nz-option [nzValue]="4" nzLabel="{{ 'mxk.users.status.forbidden' | i18n }}" />
+              <nz-option [nzValue]="5" nzLabel="{{ 'mxk.users.status.lock' | i18n }}" />
+              <nz-option [nzValue]="9" nzLabel="{{ 'mxk.users.status.delete' | i18n }}" />
+              <nz-option [nzValue]="0" nzLabel="{{ 'mxk.users.status.uninitialized' | i18n }}" />
+            </nz-select>
+          </nz-form-control>
+        </nz-form-item>
+      </div>
+      @if (query.expandForm) {
+        <div nz-col nzXs="24" nzSm="12" nzMd="8" nzLg="6">
+          <nz-form-item>
+            <nz-form-label nzFor="employeeNumber">{{ 'mxk.users.employeeNumber' | i18n }}</nz-form-label>
+            <nz-form-control>
+              <input
+                nz-input
+                [(ngModel)]="query.params.employeeNumber"
+                [ngModelOptions]="{ standalone: true }"
+                name="employeeNumber"
+                placeholder=""
+                id="employeeNumber"
+              />
+            </nz-form-control>
+          </nz-form-item>
+        </div>
+        <div nz-col nzXs="24" nzSm="12" nzMd="8" nzLg="6">
+          <nz-form-item>
+            <nz-form-label nzFor="mobile">{{ 'mxk.users.mobile' | i18n }}</nz-form-label>
+            <nz-form-control>
+              <input
+                nz-input
+                [(ngModel)]="query.params.mobile"
+                [ngModelOptions]="{ standalone: true }"
+                name="mobile"
+                placeholder=""
+                id="mobile"
+              />
+            </nz-form-control>
+          </nz-form-item>
+        </div>
+        <div nz-col nzXs="24" nzSm="12" nzMd="8" nzLg="6">
+          <nz-form-item>
+            <nz-form-label nzFor="email">{{ 'mxk.users.email' | i18n }}</nz-form-label>
+            <nz-form-control>
+              <input
+                nz-input
+                [(ngModel)]="query.params.email"
+                [ngModelOptions]="{ standalone: true }"
+                name="email"
+                placeholder=""
+                id="email"
+              />
+            </nz-form-control>
+          </nz-form-item>
+        </div>
+        <div nz-col nzXs="24" nzSm="12" nzMd="8" nzLg="6">
+          <nz-form-item>
+            <nz-form-label nzFor="userState">{{ 'mxk.users.userstate' | i18n }}</nz-form-label>
+            <nz-form-control>
+              <nz-select
+                nzAllowClear
+                nzPlaceHolder="{{ 'mxk.text.all' | i18n }}"
+                [(ngModel)]="query.params.userState"
+                [ngModelOptions]="{ standalone: true }"
+                name="userState"
+                id="userState"
+              >
+                <nz-option [nzValue]="null" nzLabel="{{ 'mxk.text.all' | i18n }}" />
+                <nz-option nzValue="RESIDENT" nzLabel="{{ 'mxk.users.userstate.resident' | i18n }}" />
+                <nz-option nzValue="WITHDRAWN" nzLabel="{{ 'mxk.users.userstate.withdrawn' | i18n }}" />
+                <nz-option nzValue="INACTIVE" nzLabel="{{ 'mxk.users.userstate.inactive' | i18n }}" />
+                <nz-option nzValue="RETIREE" nzLabel="{{ 'mxk.users.userstate.retiree' | i18n }}" />
+              </nz-select>
+            </nz-form-control>
+          </nz-form-item>
+        </div>
+      }
+      <div nz-col nzSpan="24" class="text-right">
         <button nz-button type="submit" nzType="primary">{{ 'mxk.text.query' | i18n }}</button>
-        <button nz-button type="reset" (click)="onReset()" class="mx-sm" style="display: none">{{ 'mxk.text.reset' | i18n }}</button>
-        <button nz-button (click)="query.expandForm = !query.expandForm" class="mx-sm" style="display: none">
+        <button nz-button type="reset" (click)="onReset()" class="mx-sm">{{ 'mxk.text.reset' | i18n }}</button>
+        <button nz-button type="button" (click)="query.expandForm = !query.expandForm" class="mx-sm">
           {{ query.expandForm ? ('mxk.text.collapse' | i18n) : ('mxk.text.expand' | i18n) }}</button
         >
       </div>
@@ -57,6 +189,7 @@
         [nzCheckable]="treeNodes.checkable"
         nzBlockNode
         [nzData]="treeNodes.nodes"
+        [nzSelectedKeys]="treeNodes.selectedKeys"
         (nzClick)="activeNode($event)"
         (nzDblClick)="openFolder($event)"
         [nzTreeTemplate]="nzTreeTemplate"

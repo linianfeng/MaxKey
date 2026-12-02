@@ -26,6 +26,8 @@ export const CONSTS = {
   TWO_FACTOR_DATA: 'two_factor_data',
   ONLINE_TICKET: 'online_ticket',
   REDIRECT_URI: 'redirect_uri',
+  WECOM_AUTO: 'wecom_auto',
+  WECOM_AUTO_SUPPRESSED: 'wecom_auto_suppressed',
   REMEMBER: 'remember_me',
   TOKEN: '_token',
   VERSION: 'v4.2.0 GA',

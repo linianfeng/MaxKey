@@ -420,7 +420,6 @@ public class AuthorizationEndpoint extends AbstractEndpoint {
         if (state != null) {
             query.put(OAuth2Constants.PARAMETER.STATE, state);
         }
-        
         //this is for cas
         String service = authorizationRequest.getRequestParameters().get("service");
         if (service != null) {
@@ -446,7 +445,6 @@ public class AuthorizationEndpoint extends AbstractEndpoint {
         if (authorizationRequest.getState() != null) {
             query.put(OAuth2Constants.PARAMETER.STATE, authorizationRequest.getState());
         }
-
         if (failure.getAdditionalInformation() != null) {
             for (Map.Entry<String, String> additionalInfo : failure.getAdditionalInformation().entrySet()) {
                 query.put(additionalInfo.getKey(), additionalInfo.getValue());

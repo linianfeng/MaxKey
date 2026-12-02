@@ -110,8 +110,13 @@ public class SingleSignOnInterceptor  implements AsyncHandlerInterceptor {
             }
             
             if(app == null) {
-                logger.debug("preHandle app is not exist . ");
-                return true;
+                logger.warn(
+                        "Authentication application is not registered for request path {}",
+                        request.getRequestURI());
+                // 身份已验证后仍找不到应用时必须失败关闭。返回 true 会把缺失登记
+                // 留给后续协议组件处理，容易产生空消息、空指针或不完整授权流程。
+                response.sendRedirect(request.getContextPath()+"/authz/refused");
+                return false;
             }
             
             SignPrincipal principal = AuthorizationUtils.getPrincipal();

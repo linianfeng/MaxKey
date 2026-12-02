@@ -78,8 +78,6 @@ public class AuthorizationCodeTokenGranter extends AbstractTokenGranter {
         }
 
         OAuth2Request pendingOAuth2Request = storedAuth.getOAuth2Request();
-        // 不能用换码请求中的 resource 覆盖授权码已绑定的目标。
-        org.dromara.maxkey.authz.oauth2.provider.client.McpClientPolicy.validateCode(client, pendingOAuth2Request, parameters);
         // 公共客户端必须把 S256、client_id 和完整回调绑定到已消费的授权码。
         if (org.dromara.maxkey.authz.oauth2.provider.client.PublicPkceClient.isPublic(client)) {
             org.dromara.maxkey.authz.oauth2.provider.client.PublicPkceClient.validateCodeBinding(client, pendingOAuth2Request, parameters);

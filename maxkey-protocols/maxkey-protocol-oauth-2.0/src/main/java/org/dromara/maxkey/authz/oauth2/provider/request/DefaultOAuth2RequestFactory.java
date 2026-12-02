@@ -88,8 +88,6 @@ public class DefaultOAuth2RequestFactory implements OAuth2RequestFactory {
 
         ClientDetails clientDetails = clientDetailsService.loadClientByClientId(clientId,true);        
         request.setResourceIdsAndAuthoritiesFromClientDetails(clientDetails);
-        // MCP 只在显式登记后启用，资源与 S256 在授权阶段固定。
-        org.dromara.maxkey.authz.oauth2.provider.client.McpClientPolicy.validateAuthorization(clientDetails, authorizationParameters, scopes);
 
         return request;
 
@@ -97,7 +95,7 @@ public class DefaultOAuth2RequestFactory implements OAuth2RequestFactory {
 
     @Override
     public OAuth2Request createOAuth2Request(AuthorizationRequest request) {
-        return org.dromara.maxkey.authz.oauth2.provider.client.McpClientPolicy.bind(clientDetailsService.loadClientByClientId(request.getClientId(), true), request.createOAuth2Request());
+        return request.createOAuth2Request();
     }
 
     @Override
@@ -121,7 +119,6 @@ public class DefaultOAuth2RequestFactory implements OAuth2RequestFactory {
         }
 
         Set<String> scopes = extractScopes(requestParameters, clientId);
-        org.dromara.maxkey.authz.oauth2.provider.client.McpClientPolicy.validateToken(authenticatedClient, requestParameters, scopes, grantType);
         TokenRequest tokenRequest = new TokenRequest(requestParameters, clientId, scopes, grantType);
 
         return tokenRequest;
@@ -136,7 +133,7 @@ public class DefaultOAuth2RequestFactory implements OAuth2RequestFactory {
 
     @Override
     public OAuth2Request createOAuth2Request(ClientDetails client, TokenRequest tokenRequest) {
-        return org.dromara.maxkey.authz.oauth2.provider.client.McpClientPolicy.bind(client, tokenRequest.createOAuth2Request(client));
+        return tokenRequest.createOAuth2Request(client);
     }
 
     private Set<String> extractScopes(Map<String, String> requestParameters, String clientId) {

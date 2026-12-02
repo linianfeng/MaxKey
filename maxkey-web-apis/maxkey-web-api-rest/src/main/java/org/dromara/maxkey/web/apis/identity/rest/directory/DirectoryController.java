@@ -8,7 +8,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.dromara.maxkey.persistence.service.AppsService;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,6 +45,19 @@ public class DirectoryController {
             @RequestParam(defaultValue = "200") int pageSize) {
         authorize(request, instId, pageNumber, pageSize);
         return Message.ok(reader.users(instId, pageNumber, pageSize));
+    }
+
+    /**
+     * 保持目录接口的 HTTP 状态契约，避免全局异常处理器把 400/401/403 统一包装成 200。
+     *
+     * @param exception 目录鉴权或参数校验抛出的状态异常
+     * @return 与异常状态码一致的 HTTP 响应
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Message<String>> directoryStatus(ResponseStatusException exception) {
+        int status = exception.getStatusCode().value();
+        return ResponseEntity.status(exception.getStatusCode())
+                .body(new Message<>(status, exception.getReason()));
     }
 
     /** 即使上层拦截器允许旧 API，也必须再次检查本入口的只读应用和机构边界。 */

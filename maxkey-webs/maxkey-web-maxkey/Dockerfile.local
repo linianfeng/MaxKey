@@ -1,0 +1,7 @@
+# Offline/local-only overlay for environments where Docker Hub metadata lookup is
+# unavailable. Reuse the last verified MaxKey runtime and replace only the boot JAR.
+FROM voion-sso/auth:20261119-mcp-oauth2
+
+ARG JAR_FILE=build/libs/maxkey-boot-*-ga.jar
+
+COPY ${JAR_FILE} maxkey-boot.jar

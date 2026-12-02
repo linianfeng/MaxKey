@@ -755,6 +755,7 @@
 
 		},
 		"text": {
+			"all": "All",
 			"action": "Action",
 			"query": "Query",
 			"reset": "Reset",

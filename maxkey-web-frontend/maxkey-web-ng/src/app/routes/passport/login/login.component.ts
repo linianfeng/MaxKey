@@ -69,11 +69,16 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   private readonly i18n = inject(ALAIN_I18N_TOKEN);
 
   private wecomLoginPanel?: WWLoginInstance;
+  private autoLoginRequest?: Subscription;
+  private autoLoginChecked = false;
+  private manualLoginRequested = false;
   private qrRequest?: Subscription;
   private qrPollInterval?: ReturnType<typeof setInterval>;
   private qrSessionGeneration = 0;
   private destroyed = false;
 
+  /** 自动跳转企业微信期间显示状态，并阻止表单继续接收操作。 */
+  wecomAutoRedirecting = false;
   /** 面板及桌面状态检测正在初始化时显示占位提示。 */
   qrLoading = false;
   /** 授权配置、SDK 加载或登录失败时保留等高重试区域。 */
@@ -119,9 +124,11 @@ export class UserLoginComponent implements OnInit, OnDestroy {
       this.authnService.setRedirectUri(this.route.snapshot.queryParams[CONSTS.REDIRECT_URI]);
     }
 
-    //congress login
-    if (this.route.snapshot.queryParams[CONSTS.CONGRESS]) {
-      this.congressLogin(this.route.snapshot.queryParams[CONSTS.CONGRESS]);
+    // congress 入口由外部系统直接换取会话，不能同时触发企微自动跳转。
+    const congress = this.route.snapshot.queryParams[CONSTS.CONGRESS];
+    if (congress) {
+      this.markManualLogin();
+      this.congressLogin(congress);
     }
 
     //init socials,state
@@ -185,6 +192,7 @@ export class UserLoginComponent implements OnInit, OnDestroy {
               //init image captcha
               this.getImageCaptcha();
             }
+            this.tryAutoWecomLogin();
           }
         }
       });
@@ -226,6 +234,7 @@ export class UserLoginComponent implements OnInit, OnDestroy {
    * @param type 用户选中的登录方式。
    */
   switchLoginType(type: 'normal' | 'qrscan'): void {
+    this.markManualLogin();
     if (this.loginType === type) return;
     this.disposeQrLogin();
     this.loginType = type;
@@ -290,6 +299,7 @@ export class UserLoginComponent implements OnInit, OnDestroy {
 
   //send sms
   sendOtpCode(): void {
+    this.markManualLogin();
     if (this.mobile.invalid) {
       this.mobile.markAsDirty({ onlySelf: true });
       this.mobile.updateValueAndValidity({ onlySelf: true });
@@ -315,6 +325,7 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   /** 只在账号或手机面板提交密码认证，企业微信面板由官方组件完成授权。 */
   submit(): void {
     if (this.loginType === 'qrscan') return;
+    this.markManualLogin();
     this.error = '';
     if (this.loginType === 'normal') {
       this.userName.markAsDirty();
@@ -383,6 +394,7 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   // #region social
   /** 企业微信桌面浏览器入口统一进入快速登录面板，客户端内保留原网页授权。 */
   socialauth(provider: string): void {
+    this.markManualLogin();
     if (provider === 'workweixin' && this.socials.qrScan === 'workweixin' && !this.isWecomClient()) {
       this.switchLoginType('qrscan');
       return;
@@ -506,6 +518,8 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   /** 离开页面时卸载官方面板并取消请求、桌面检测及二维码轮询。 */
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.autoLoginRequest?.unsubscribe();
+    this.autoLoginRequest = undefined;
     this.disposeQrLogin();
     if (this.interval$) {
       clearInterval(this.interval$);
@@ -513,6 +527,64 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   }
 
   // #region QR Scan for workweixin, dingtalk ,feishu
+  /**
+   * 页面配置加载后尝试自动进入企业微信授权。
+   *
+   * 只允许当前标签页首次正常登录时执行一次；用户主动操作、退出后的抑制标记、
+   * 非企微浏览器或未启用企业微信二维码提供者都会阻止跳转。
+   */
+  tryAutoWecomLogin(): void {
+    if (this.autoLoginChecked) return;
+    this.autoLoginChecked = true;
+    if (!this.shouldAutoLoginWecom()) return;
+
+    this.wecomAutoRedirecting = true;
+    this.error = '';
+    this.cdr.detectChanges();
+    this.authnService.clearUser();
+    this.autoLoginRequest = this.socialsProviderService.authorize('workweixin').subscribe({
+      next: res => {
+        this.autoLoginRequest = undefined;
+        if (!this.wecomAutoRedirecting || this.destroyed) return;
+        const authorizationUrl = res?.data;
+        if (res?.code !== 0 || typeof authorizationUrl !== 'string' || authorizationUrl.length === 0) {
+          this.failWecomAutoLogin();
+          return;
+        }
+        // 先标记再离开页面，授权失败返回或浏览器后退时不能立即再次进入授权。
+        sessionStorage.setItem(CONSTS.WECOM_AUTO_SUPPRESSED, '1');
+        try {
+          this.redirectToAuthorization(authorizationUrl);
+        } catch {
+          this.failWecomAutoLogin();
+        }
+      },
+      error: () => {
+        this.autoLoginRequest = undefined;
+        this.failWecomAutoLogin();
+      }
+    });
+  }
+
+  /** 用户取消自动跳转，恢复账号密码表单，并抑制当前标签页再次自动进入。 */
+  cancelWecomAutoLogin(): void {
+    if (!this.wecomAutoRedirecting) return;
+    sessionStorage.setItem(CONSTS.WECOM_AUTO_SUPPRESSED, '1');
+    this.autoLoginRequest?.unsubscribe();
+    this.autoLoginRequest = undefined;
+    this.wecomAutoRedirecting = false;
+    this.error = '';
+    this.cdr.detectChanges();
+  }
+
+  /** 用户已选择其他登录方式或开始操作表单时，取消本次自动跳转。 */
+  markManualLogin(): void {
+    this.manualLoginRequested = true;
+    if (this.wecomAutoRedirecting) {
+      this.cancelWecomAutoLogin();
+    }
+  }
+
   /**
    * 创建官方新版登录面板：已登录桌面企业微信时显示确认面板，否则保留扫码。
    *
@@ -574,6 +646,32 @@ export class UserLoginComponent implements OnInit, OnDestroy {
   /** 企业微信内置浏览器使用网页授权；系统浏览器使用支持桌面检测的官方面板。 */
   private isWecomClient(): boolean {
     return /wxwork|wecom/i.test(navigator.userAgent);
+  }
+
+  /** 判断本次页面加载是否允许自动进入企业微信授权。 */
+  private shouldAutoLoginWecom(): boolean {
+    if (this.destroyed || this.manualLoginRequested || this.loginType !== 'normal') return false;
+
+    const autoValue = this.route.snapshot.queryParams[CONSTS.WECOM_AUTO];
+    const preference = `${Array.isArray(autoValue) ? autoValue[0] : (autoValue ?? '')}`.toLowerCase();
+    if (['0', 'false', 'off'].includes(preference)) return false;
+
+    if (!this.isWecomClient() || this.socials?.qrScan?.toLowerCase() !== 'workweixin') return false;
+    if (['1', 'true', 'on'].includes(preference)) return true;
+    return sessionStorage.getItem(CONSTS.WECOM_AUTO_SUPPRESSED) !== '1';
+  }
+
+  /** 独立封装外部跳转，便于单元测试阻止真实页面导航。 */
+  private redirectToAuthorization(url: string): void {
+    window.location.replace(url);
+  }
+
+  /** 授权地址获取失败时恢复表单，保留手动企业微信入口。 */
+  private failWecomAutoLogin(): void {
+    this.autoLoginRequest = undefined;
+    this.wecomAutoRedirecting = false;
+    this.error = this.i18n.fanyi('voion.wecom.auto-failed');
+    this.cdr.detectChanges();
   }
 
   /** 旧请求、重复授权回调及销毁后的组件都不能继续建立会话。 */
@@ -690,6 +788,7 @@ export class UserLoginComponent implements OnInit, OnDestroy {
    * Passkey 无用户名登录
    */
   async passkeyLogin(): Promise<void> {
+    this.markManualLogin();
     console.log('=== PASSKEY LOGIN DEBUG START ===');
     console.log('Passkey usernameless login clicked at:', new Date().toISOString());
 

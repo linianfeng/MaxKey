@@ -6,18 +6,18 @@
     "resource_ids": "https://platform.example.com/api/agent/mcp",
     "web_server_redirect_uri": "http://127.0.0.1:4199/callback",
     "pkce": "YES",
-    "additional_information": { "mcp_enabled": true, "token_endpoint_auth_method": "none" }
+    "additional_information": { "token_endpoint_auth_method": "none" }
   },
   "serviceClient": {
     "client_id": "voion-agent-service",
     "authorized_grant_types": "client_credentials",
     "scope": "mcp:data.read",
     "resource_ids": "https://platform.example.com/api/agent/mcp",
-    "additional_information": { "mcp_enabled": true, "token_endpoint_auth_method": "client_secret_basic" }
+    "additional_information": { "token_endpoint_auth_method": "client_secret_basic" }
   },
   "resourceServer": {
     "client_id": "voion-mcp-introspection",
     "resource_ids": "https://platform.example.com/api/agent/mcp",
-    "additional_information": { "mcp_introspection": true, "token_endpoint_auth_method": "client_secret_basic" }
+    "additional_information": { "token_endpoint_auth_method": "client_secret_basic" }
   }
 }

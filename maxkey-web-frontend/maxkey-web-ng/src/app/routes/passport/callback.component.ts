@@ -23,6 +23,7 @@ import { NzModalService } from 'ng-zorro-antd/modal';
 import { SocialsProviderBindUserComponent } from './socials-provider-bind-user/socials-provider-bind-user.component';
 import { AuthnService } from '../../service/authn.service';
 import { SocialsProviderService } from '../../service/socials-provider.service';
+import { CONSTS } from '../../shared/consts';
 
 @Component({
   selector: 'app-callback',
@@ -120,8 +121,11 @@ export class CallbackComponent implements OnInit {
     });
   }
 
-  /** 离开已使用的授权码页面，重新开始登录流程。 */
+  /** 离开已使用的授权码页面，并显式要求登录页不要再次自动跳转。 */
   returnToLogin(): void {
-    this.router.navigateByUrl('/passport/login', { replaceUrl: true });
+    this.router.navigate(['/passport/login'], {
+      queryParams: { [CONSTS.WECOM_AUTO]: '0' },
+      replaceUrl: true
+    });
   }
 }

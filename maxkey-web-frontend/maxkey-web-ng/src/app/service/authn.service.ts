@@ -68,6 +68,8 @@ export class AuthnService {
 
   //退出
   logout() {
+    // 退出后当前标签页不能被企业微信自动登录立即拉回；成功认证时再解除抑制。
+    sessionStorage.setItem(CONSTS.WECOM_AUTO_SUPPRESSED, '1');
     this.cookieService.delete(CONSTS.CONGRESS, '/');
     this.cookieService.delete(CONSTS.ONLINE_TICKET, '/', this.getSubHostName());
     return this.http.get('/logout');
@@ -116,6 +118,8 @@ export class AuthnService {
     this.settingsService.setUser(user);
     this.tokenService.set(authJwt);
     this.tokenService.get()?.expired;
+    // 成功建立会话后恢复后续自动登录，会话过期时仍可在企业微信内自动重登。
+    sessionStorage.removeItem(CONSTS.WECOM_AUTO_SUPPRESSED);
   }
 
   jwtAuth(authParam: any) {

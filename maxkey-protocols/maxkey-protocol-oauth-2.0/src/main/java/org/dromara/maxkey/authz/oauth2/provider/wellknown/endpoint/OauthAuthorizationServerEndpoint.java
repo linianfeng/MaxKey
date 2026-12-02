@@ -28,6 +28,7 @@ import org.dromara.maxkey.entity.apps.oauth2.provider.ClientDetails;
 import org.dromara.maxkey.web.WebContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -42,9 +43,20 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @Controller
 public class OauthAuthorizationServerEndpoint extends AbstractEndpoint {
     static final  Logger _logger = LoggerFactory.getLogger(OauthAuthorizationServerEndpoint.class);
+
+    /**
+     * 授权服务器公开支持的 scope 字符串。
+     *
+     * <p>MaxKey 只发布这些注册值，不解释资源服务器赋予它们的业务语义。</p>
+     */
+    @Value("${maxkey.oauth.authorization-server.scopes-supported:openid,email,profile,address,phone}")
+    private String scopesSupported;
     
     @Operation(summary = "OAuth v2 metadata 元数据接口", description = "参数client_id",method="GET,POST")
-    @RequestMapping(value = {OAuth2Constants.ENDPOINT.ENDPOINT_BASE + "/.well-known/oauth-authorization-server"},
+    @RequestMapping(value = {
+            OAuth2Constants.ENDPOINT.ENDPOINT_BASE + "/.well-known/oauth-authorization-server",
+            "/.well-known/oauth-authorization-server/maxkey"
+    },
                     produces = "application/json",
                     method={RequestMethod.POST, RequestMethod.GET})
     @ResponseBody
@@ -222,6 +234,13 @@ public class OauthAuthorizationServerEndpoint extends AbstractEndpoint {
             scopes_supported.add("profile");
             scopes_supported.add("address");
             scopes_supported.add("phone");
+            if(StringUtils.isNotBlank(scopesSupported)) {
+                for(String scope : scopesSupported.split(",")) {
+                    if(StringUtils.isNotBlank(scope)) {
+                        scopes_supported.add(scope.trim());
+                    }
+                }
+            }
             oauthConfig.setScopes_supported(scopes_supported);
             
             Set<String>  token_endpoint_auth_methods_supported = new HashSet<String>();

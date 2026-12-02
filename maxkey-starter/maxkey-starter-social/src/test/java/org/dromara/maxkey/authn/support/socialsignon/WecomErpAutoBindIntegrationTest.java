@@ -294,9 +294,11 @@ class WecomErpAutoBindIntegrationTest {
         assertCode("ACCOUNT_INACTIVE", () -> binding.bindVerified(verified(), provider));
     }
 
-    /** 成功回调直接进入受信登录，不返回首次关联提示码，也不要求 ERP 密码。 */
+    /** 已绑定用户直接受信登录，ERP 停用不再限制平台企业微信认证。 */
     @Test
     void callbackAuthenticatesDirectlyWithoutBindingPrompt() throws Exception {
+        binding.bindVerified(verified(), provider);
+        erp.update("UPDATE dbo.pass_hd SET valid='N' WHERE autokey=?", ROW);
         var endpoint = endpoint();
         var result = endpoint.callback("workweixin", request);
         assertEquals(0, result.getCode());
@@ -305,12 +307,12 @@ class WecomErpAutoBindIntegrationTest {
         assertEquals(0, erp.queryForObject("SELECT COUNT(*) FROM dbo.voion_maxkey_migration WHERE source_row_id=?", Integer.class, ROW));
     }
 
-    /** 无匹配账号时显示错误，不回退到手工绑定；手工绑定接口也拒绝改绑企业身份。 */
+    /** 尚无平台绑定时提示绑定；原手工改绑入口仍不能覆盖托管关联。 */
     @Test
     void callbackRejectsUnknownIdentityAndManualRebinding() throws Exception {
         var endpoint = endpoint();
         erp.update("DELETE FROM dbo.pass_hd WHERE autokey=?", ROW);
-        assertEquals(1, endpoint.callback("workweixin", request).getCode());
+        assertEquals(org.dromara.maxkey.entity.Message.PROMPT, endpoint.callback("workweixin", request).getCode());
         assertEquals(1, endpoint.bind("workweixin", null, request).getCode());
     }
 

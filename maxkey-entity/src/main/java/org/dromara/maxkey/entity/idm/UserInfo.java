@@ -33,6 +33,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 
 import org.apache.commons.lang3.StringUtils;
 import org.dromara.maxkey.crypto.Base64Utils;
@@ -289,6 +290,15 @@ public class UserInfo extends JpaEntity  implements Serializable {
     private String instId;
 
     private String instName;
+
+    /**
+     * 用户列表状态筛选值，仅用于管理端查询条件，不映射数据库列。
+     * <p>与 {@link #status} 分开保存：status 是原始 int 字段且默认值为 0，
+     * 而 0 同时又是合法的“历史状态未初始化”，复用会导致“不筛选”和“筛选 0”无法区分。</p>
+     */
+    @Transient
+    @JsonIgnore
+    private Integer statusQuery;
     
     String syncId;
     
@@ -1192,6 +1202,22 @@ public class UserInfo extends JpaEntity  implements Serializable {
      */
     public void setStatus(int status) {
         this.status = status;
+    }
+
+    /**
+     * 获取用户列表状态筛选值。
+     * @return 状态筛选值，null 表示不按状态筛选
+     */
+    public Integer getStatusQuery() {
+        return statusQuery;
+    }
+
+    /**
+     * 设置用户列表状态筛选值。
+     * @param statusQuery 状态筛选值，null 表示不按状态筛选
+     */
+    public void setStatusQuery(Integer statusQuery) {
+        this.statusQuery = statusQuery;
     }
 
     /**

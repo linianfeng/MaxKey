@@ -113,7 +113,9 @@ export class GroupMembersEditerComponent implements OnInit {
     this.fetch();
   }
 
+  /** 按账号和姓名筛选候选成员，查询条件变化后从第一页开始。 */
   onSearch(): void {
+    this.query.params.pageNumber = 1;
     this.fetch();
   }
 

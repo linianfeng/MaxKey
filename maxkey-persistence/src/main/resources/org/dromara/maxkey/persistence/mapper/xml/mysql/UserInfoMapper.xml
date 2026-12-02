@@ -45,16 +45,35 @@
 			mxk_userinfo
 		where instid = #{instId}
 		<if test="username != null and username != ''">
-			and username = #{username}
+			and username like concat('%',#{username},'%')
 		</if>
 		<if test="employeeNumber != null and employeeNumber != ''">
-			and employeenumber = #{employeeNumber}
+			and employeenumber like concat('%',#{employeeNumber},'%')
 		</if>
 		<if test="userType != null and userType != ''">
 			and usertype = #{userType}
 		</if>
+		<if test="userState != null and userState != ''">
+			and userstate = #{userState}
+		</if>
 		<if test="displayName != null and displayName != ''">
 			and displayname   like   concat('%',#{displayName},'%') 
+		</if>
+		<if test="mobile != null and mobile != ''">
+			and mobile like concat('%',#{mobile},'%')
+		</if>
+		<if test="email != null and email != ''">
+			and email like concat('%',#{email},'%')
+		</if>
+		<if test="statusQuery != null">
+			<choose>
+				<when test="statusQuery == 0">
+					and (status = 0 or status is null)
+				</when>
+				<otherwise>
+					and status = #{statusQuery}
+				</otherwise>
+			</choose>
 		</if>
 		<if test="departmentId != null and departmentId != ''">
 			and departmentid = #{departmentId}

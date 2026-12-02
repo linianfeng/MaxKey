@@ -49,13 +49,6 @@ public class DefaultAuthenticationKeyGenerator implements AuthenticationKeyGener
         if (authorizationRequest.getScope() != null) {
             values.put(SCOPE, OAuth2Utils.formatParameterList(authorizationRequest.getScope()));
         }
-        // 仅服务器绑定的 MCP 请求改变复用键，历史 SSO token 的键保持不变。
-        if (authorizationRequest.getExtensions().containsKey(org.dromara.maxkey.authz.oauth2.provider.client.McpClientPolicy.RESOURCE_BINDING)) {
-            values.put("mcp_resource", authorizationRequest.getExtensions().get(org.dromara.maxkey.authz.oauth2.provider.client.McpClientPolicy.RESOURCE_BINDING).toString());
-            if (authentication.getPrincipal() instanceof org.dromara.maxkey.authn.SignPrincipal principal) {
-                values.put("mcp_subject", principal.getUserId());
-            }
-        }
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("MD5");

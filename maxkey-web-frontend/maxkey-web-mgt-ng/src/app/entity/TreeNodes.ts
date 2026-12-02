@@ -16,7 +16,7 @@
 
 import { NzFormatEmitEvent, NzTreeNode, NzTreeNodeOptions } from 'ng-zorro-antd/tree';
 export class TreeNodes {
-  activated!: NzTreeNode;
+  activated: NzTreeNode | null = null;
   request!: any[];
   nodes!: any[];
   checkable!: boolean;

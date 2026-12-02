@@ -3,10 +3,23 @@
   <h2>{{ 'voion.welcome' | i18n }}</h2>
   <p>{{ 'voion.login-description' | i18n }}</p>
 </div>
-<form nz-form [formGroup]="form" (ngSubmit)="submit()" role="form" class="login-form">
+<form
+  nz-form
+  [formGroup]="form"
+  (ngSubmit)="submit()"
+  role="form"
+  class="login-form"
+  [attr.aria-busy]="wecomAutoRedirecting ? 'true' : null"
+>
   <!-- 页签使用普通按钮，避免隐藏单选框在鼠标点击后留下焦点方框。 -->
   @if (switchTab) {
-    <div class="login-tabs" role="tablist" [attr.aria-label]="'voion.login-methods' | i18n" (keydown)="onLoginTabKeydown($event)">
+    <div
+      class="login-tabs"
+      role="tablist"
+      [attr.aria-label]="'voion.login-methods' | i18n"
+      [inert]="wecomAutoRedirecting"
+      (keydown)="onLoginTabKeydown($event)"
+    >
       <button
         id="login-tab-normal"
         type="button"
@@ -43,8 +56,8 @@
       id="login-normal-panel"
       role="tabpanel"
       aria-labelledby="login-tab-normal"
-      [class.login-panel-inactive]="loginType !== 'normal'"
-      [inert]="loginType !== 'normal'"
+      [class.login-panel-inactive]="loginType !== 'normal' || wecomAutoRedirecting"
+      [inert]="loginType !== 'normal' || wecomAutoRedirecting"
     >
       <label class="field-label" for="login-username">{{ 'voion.account' | i18n }}</label>
       <nz-form-item>
@@ -133,7 +146,11 @@
         </div>
       }
     </div>
-    <div class="login-panel" [class.login-panel-inactive]="loginType !== 'mobile'" [inert]="loginType !== 'mobile'">
+    <div
+      class="login-panel"
+      [class.login-panel-inactive]="loginType !== 'mobile' || wecomAutoRedirecting"
+      [inert]="loginType !== 'mobile' || wecomAutoRedirecting"
+    >
       <label class="field-label" for="login-mobile">{{ 'mxk.login.text.mobile' | i18n }}</label>
       <nz-form-item>
         <nz-form-control nzErrorTip="">
@@ -174,8 +191,8 @@
       id="login-qr-panel"
       role="tabpanel"
       aria-labelledby="login-tab-qrscan"
-      [class.login-panel-inactive]="loginType !== 'qrscan'"
-      [inert]="loginType !== 'qrscan'"
+      [class.login-panel-inactive]="loginType !== 'qrscan' || wecomAutoRedirecting"
+      [inert]="loginType !== 'qrscan' || wecomAutoRedirecting"
     >
       <div class="qrcode" id="div_qrcodelogin" [attr.data-wecom-desktop-login]="wecomDesktopLoggedIn"></div>
       @if (qrLoading) {
@@ -194,6 +211,14 @@
         >
       }
     </div>
+    <!-- 自动跳转占用现有面板网格，隐藏其余面板但不移除其高度，避免页面跳动。 -->
+    @if (wecomAutoRedirecting) {
+      <div class="login-panel wecom-auto-login">
+        <nz-icon class="wecom-auto-login-spinner" nzType="reload" nzSpin aria-hidden="true" />
+        <p role="status" aria-live="polite">{{ 'voion.wecom.auto-redirecting' | i18n }}</p>
+        <button type="button" class="text-button" (click)="cancelWecomAutoLogin()">{{ 'voion.wecom.use-other-login' | i18n }}</button>
+      </div>
+    }
   </div>
   <ng-template #formActions>
     <div class="form-options">
@@ -205,7 +230,7 @@
     /></button>
   </ng-template>
   @if (passkeyEnabled) {
-    <button nz-button class="passkey-login" type="button" nzSize="large" (click)="passkeyLogin()" nzBlock
+    <button nz-button class="passkey-login" type="button" nzSize="large" [disabled]="wecomAutoRedirecting" (click)="passkeyLogin()" nzBlock
       ><nz-icon nzType="safety-certificate" />{{ 'mxk.login.passkey-login' | i18n }}</button
     >
   }

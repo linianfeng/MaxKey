@@ -19,7 +19,6 @@ import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { I18NService } from '@core';
 import { _HttpClient, ALAIN_I18N_TOKEN, SettingsService } from '@delon/theme';
-import { format, addDays } from 'date-fns';
 import { NzSafeAny } from 'ng-zorro-antd/core/types';
 import { NzContextMenuService, NzDropdownMenuComponent } from 'ng-zorro-antd/dropdown';
 import { NzMessageService } from 'ng-zorro-antd/message';
@@ -56,14 +55,15 @@ export class UsersComponent implements OnInit {
 
   query: {
     params: {
-      name: string;
       username: string;
       displayName: string;
+      employeeNumber: string;
+      mobile: string;
+      email: string;
+      userType: string | null;
+      userState: string | null;
+      statusQuery: number | null;
       departmentId: string;
-      startDate: string;
-      endDate: string;
-      startDatePicker: Date;
-      endDatePicker: Date;
       pageSize: number;
       pageNumber: number;
       pageSizeOptions: number[];
@@ -77,14 +77,15 @@ export class UsersComponent implements OnInit {
     checked: boolean;
   } = {
     params: {
-      name: '',
-      displayName: '',
-      departmentId: '',
       username: '',
-      startDate: '',
-      endDate: '',
-      startDatePicker: addDays(new Date(), -30),
-      endDatePicker: new Date(),
+      displayName: '',
+      employeeNumber: '',
+      mobile: '',
+      email: '',
+      userType: null,
+      userState: null,
+      statusQuery: null,
+      departmentId: '',
       pageSize: 10,
       pageNumber: 1,
       pageSizeOptions: [10, 20, 50]
@@ -113,10 +114,26 @@ export class UsersComponent implements OnInit {
   }
 
   onSearch(): void {
+    this.query.params.pageNumber = 1;
     this.fetch();
   }
 
-  onReset(): void {}
+  onReset(): void {
+    this.query.params.username = '';
+    this.query.params.displayName = '';
+    this.query.params.employeeNumber = '';
+    this.query.params.mobile = '';
+    this.query.params.email = '';
+    this.query.params.userType = null;
+    this.query.params.userState = null;
+    this.query.params.statusQuery = null;
+    this.query.params.departmentId = '';
+    this.query.params.pageNumber = 1;
+    this.query.expandForm = false;
+    this.treeNodes.activated = null;
+    this.treeNodes.selectedKeys = [];
+    this.fetch();
+  }
 
   onBatchDelete(): void {
     this.usersService.delete(set2String(this.query.tableCheckedId)).subscribe(res => {
@@ -284,13 +301,11 @@ export class UsersComponent implements OnInit {
     this.query.indeterminate = false;
     this.query.checked = false;
     this.query.tableCheckedId.clear();
-    if (this.query.expandForm) {
-      this.query.params.endDate = format(this.query.params.endDatePicker, 'yyyy-MM-dd HH:mm:ss');
-      this.query.params.startDate = format(this.query.params.startDatePicker, 'yyyy-MM-dd HH:mm:ss');
-    } else {
-      this.query.params.endDate = '';
-      this.query.params.startDate = '';
-    }
+    this.query.params.username = this.query.params.username.trim();
+    this.query.params.displayName = this.query.params.displayName.trim();
+    this.query.params.employeeNumber = this.query.params.employeeNumber.trim();
+    this.query.params.mobile = this.query.params.mobile.trim();
+    this.query.params.email = this.query.params.email.trim();
     this.usersService.fetch(this.query.params).subscribe(res => {
       this.query.results = res.data;
       this.query.submitLoading = false;
@@ -341,6 +356,7 @@ export class UsersComponent implements OnInit {
 
   activeNode(data: NzFormatEmitEvent): void {
     this.treeNodes.activated = data.node!;
+    this.treeNodes.selectedKeys = [data.node!.key];
     this.query.params.departmentId = data.node!.key;
     this.query.params.pageNumber = 1;
     this.fetch();

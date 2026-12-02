@@ -156,7 +156,11 @@ export class SocialsProviderBindUserComponent implements OnInit {
     // 使用当前 HTML base 路径，兼容根路径部署及其他组织配置的自定义前端前缀。
     const frontendPath = new URL(document.baseURI, window.location.href).pathname.replace(/\/$/, '');
     sessionStorage.setItem(CONSTS.REDIRECT_URI, `${window.location.origin}${frontendPath}/#/config/socialsassociate`);
+    // 用户明确选择账号密码，登录页不能再次自动跳回企业微信授权。
     this.modalRef.destroy({ refresh: false });
-    this.router.navigateByUrl('/passport/login');
+    this.router.navigate(['/passport/login'], {
+      queryParams: { [CONSTS.WECOM_AUTO]: '0' },
+      replaceUrl: true
+    });
   }
 }

@@ -114,9 +114,6 @@ public class DefaultTokenServices implements AuthorizationServerTokenServices, R
     @Override
     @Transactional
     public OAuth2AccessToken createAccessToken(OAuth2Authentication authentication) throws AuthenticationException {
-
-        // 再次验证配置与服务器资源绑定，防止其他 grant 绕过 MCP 策略。
-        org.dromara.maxkey.authz.oauth2.provider.client.McpClientPolicy.validateStored(clientDetailsService.loadClientByClientId(authentication.getOAuth2Request().getClientId(), true), authentication.getOAuth2Request());
         OAuth2AccessToken existingAccessToken = tokenStore.getAccessToken(authentication);
         OAuth2RefreshToken refreshToken = null;
         if (existingAccessToken != null) {
