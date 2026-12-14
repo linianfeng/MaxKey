@@ -307,12 +307,23 @@ class WecomErpAutoBindIntegrationTest {
         assertEquals(0, erp.queryForObject("SELECT COUNT(*) FROM dbo.voion_maxkey_migration WHERE source_row_id=?", Integer.class, ROW));
     }
 
-    /** 尚无平台绑定时提示绑定；原手工改绑入口仍不能覆盖托管关联。 */
+    /** 首次回调自动建立 ERP 身份和企微绑定，不再返回手机号关联提示。 */
+    @Test
+    void firstCallbackAutoBindsWithoutBindingPrompt() throws Exception {
+        var endpoint = endpoint();
+        var result = endpoint.callback("workweixin", request);
+        assertEquals(0, result.getCode());
+        assertEquals(NAME, result.getData().getUsername());
+        assertEquals(1, mysql.queryForObject("SELECT COUNT(*) FROM mxk_socials_associate WHERE socialuserid=?", Integer.class, NAME));
+        assertEquals(0, erp.queryForObject("SELECT COUNT(*) FROM dbo.voion_maxkey_migration WHERE source_row_id=?", Integer.class, ROW));
+    }
+
+    /** ERP 无对应账号时失败关闭；原手工改绑入口仍不能覆盖托管关联。 */
     @Test
     void callbackRejectsUnknownIdentityAndManualRebinding() throws Exception {
         var endpoint = endpoint();
         erp.update("DELETE FROM dbo.pass_hd WHERE autokey=?", ROW);
-        assertEquals(org.dromara.maxkey.entity.Message.PROMPT, endpoint.callback("workweixin", request).getCode());
+        assertEquals(org.dromara.maxkey.entity.Message.ERROR, endpoint.callback("workweixin", request).getCode());
         assertEquals(1, endpoint.bind("workweixin", null, request).getCode());
     }
 

@@ -128,12 +128,48 @@ class WecomBoundLoginTest {
         assertEquals("", credential.getPassword());
     }
 
-    /** 未绑定成员只返回平台绑定提示，不自动认领同名账号。 */
+    /** 未绑定成员在 ERP 服务不可用时失败关闭，不能回退到手机号认领账号。 */
     @Test
-    void unboundMemberNeedsPlatformBinding() {
+    void unboundMemberWithoutErpServiceFailsClosed() {
         rows.clear();
-        assertEquals(Message.PROMPT, endpoint.callback("workweixin", request).getCode());
+        assertEquals(Message.ERROR, endpoint.callback("workweixin", request).getCode());
         assertNull(authenticated);
+    }
+
+    /** 缺少平台绑定时只按服务端已核验的企微身份调用一次自动建档。 */
+    @Test
+    void missingBindingFallsBackToVerifiedErpIdentity() {
+        var calls = new ArrayList<String>();
+        var beans = new DefaultListableBeanFactory();
+        var policy = new WecomErpAutoBindService(
+                new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:unused")),
+                beans.getBeanProvider(ErpMigrationService.class), true, "corp", "agent", "1") {
+            /** 模拟平台尚无关联记录，确认仍会进入托管身份建立流程。 */
+            @Override public SocialsAssociate resolveBoundIdentity(SocialsAssociate verified, SocialsProvider provider) {
+                calls.add("resolve");
+                return null;
+            }
+
+            /** 返回自动建立后的平台身份，不访问真实 ERP。 */
+            @Override public SocialsAssociate bindVerified(SocialsAssociate verified, SocialsProvider provider) {
+                calls.add("bind");
+                var linked = new SocialsAssociate();
+                linked.setId("binding-id");
+                linked.setUserId("platform-id");
+                linked.setUsername("79237");
+                linked.setProvider("workweixin");
+                linked.setSocialUserId("79237");
+                linked.setInstId("1");
+                return linked;
+            }
+        };
+        var verified = new SocialsAssociate();
+        verified.setProvider("workweixin");
+        verified.setSocialUserId("79237");
+        verified.setInstId("1");
+        var linked = policy.resolveOrBindIdentity(verified, provider);
+        assertEquals("platform-id", linked.getUserId());
+        assertEquals(List.of("resolve", "bind"), calls);
     }
 
     /** 重复绑定、跨机构或停用账号仍然拒绝建立会话。 */

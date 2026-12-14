@@ -190,9 +190,9 @@ public class SocialSignOnEndpoint  extends AbstractSocialSignOnEndpoint{
             }
 
             SocialsProvider socialSignOnProvider = socialSignOnProviderService.get(instId,provider);
-            // 企业微信登录以平台已有绑定为准；ERP 账号绑定及凭据校验由 ERP 自己处理。
+            // 已有绑定直接登录；首次登录按已验证的企微 UserId 自动建立 ERP 身份，避免落入手机号关联流程。
             SocialsAssociate socialssssociate1 = wecomErpAutoBindService.applies(provider)
-                    ? wecomErpAutoBindService.resolveBoundIdentity(socialsAssociate, socialSignOnProvider)
+                    ? wecomErpAutoBindService.resolveOrBindIdentity(socialsAssociate, socialSignOnProvider)
                     : this.socialsAssociateService.get(socialsAssociate);
         
             _logger.debug("Loaded SocialSignOn Socials Associate : {}",socialssssociate1);

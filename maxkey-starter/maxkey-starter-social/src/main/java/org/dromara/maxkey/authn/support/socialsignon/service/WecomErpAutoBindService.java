@@ -94,6 +94,18 @@ public class WecomErpAutoBindService {
         return verified;
     }
 
+    /**
+     * 优先复用平台已有绑定，首次登录缺少绑定时再自动建立 ERP 托管身份。
+     * 先查绑定可避免 ERP 暂时不可用时影响已开通的用户；自动建档只使用服务端 OAuth 已核验的成员 UserId。
+     * @param verified 服务端 OAuth 校验得到的企业微信身份。
+     * @param provider 本次授权使用的企业、应用和机构配置。
+     * @return 已有或新建的唯一企业微信关联。
+     */
+    public SocialsAssociate resolveOrBindIdentity(SocialsAssociate verified, SocialsProvider provider) {
+        SocialsAssociate bound = resolveBoundIdentity(verified, provider);
+        return bound != null ? bound : bindVerified(verified, provider);
+    }
+
     /** 校验已批准的 OAuth 企业、应用及机构，登录与遗留 ERP 建档共用此来源边界。 */
     private void validateProvider(SocialsAssociate verified, SocialsProvider provider) {
         if (verified == null || !applies(verified.getProvider()) || provider == null
